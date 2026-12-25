@@ -25,7 +25,7 @@ nix build .#checks.x86_64-linux.xhc-smoke
 nix develop
 ```
 
-Upstream's full check and package suites are preserved under `legacyPackages.<system>.upstreamChecks` and `legacyPackages.<system>.upstreamPackages`.
+Upstream's full check and package suites are preserved under `upstream.<system>.checks` and `upstream.<system>.packages`.
 
 ### Cabal
 

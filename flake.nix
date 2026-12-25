@@ -121,9 +121,9 @@
         '';
       });
 
-    legacyPackages = core.forAllSystems (pkgs: {
-      upstreamChecks = (mkChecks pkgs).checks // aihcReleaseFor pkgs;
-      upstreamPackages = mkPackages pkgs // (mkChecks pkgs).packages;
+    upstream = core.forAllSystems (pkgs: {
+      checks = (mkChecks pkgs).checks // aihcReleaseFor pkgs;
+      packages = mkPackages pkgs // (mkChecks pkgs).packages;
     });
 
     devShells = core.forAllSystems mkDevShells;
