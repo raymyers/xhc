@@ -44,7 +44,9 @@ import Aihc.Tc
     UnliftedFieldReferences (..),
     mkTcConfig,
     mkTyConWithNamespace,
+    setTcExtensionHooks,
   )
+import Aihc.Tc.Dependent (dependentTcHooks)
 import Aihc.Tc.TypeLitFamily (typeLitClassModules, typeLitFamilyModules)
 import Data.Set qualified as Set
 import Data.Text (Text)
@@ -54,7 +56,8 @@ import Data.Text qualified as T
 -- given the identity of the primitive package.
 primTcConfig :: PackageId -> TcConfig
 primTcConfig prim =
-  mkTcConfig prim (primDerivingReferences prim) (primTcWiring prim)
+  setTcExtensionHooks dependentTcHooks $
+    mkTcConfig prim (primDerivingReferences prim) (primTcWiring prim)
 
 -- | The names that the aihc core libraries give the type checker.
 --

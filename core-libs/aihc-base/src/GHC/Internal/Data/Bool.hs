@@ -1,3 +1,5 @@
+{-# LANGUAGE DependentTypes #-}
+
 -- | The 'Bool' type and functions on it.
 module GHC.Internal.Data.Bool
   ( Bool (False, True),
