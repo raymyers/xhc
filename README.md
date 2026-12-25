@@ -25,8 +25,6 @@ nix build .#checks.x86_64-linux.xhc-smoke
 nix develop
 ```
 
-Upstream's full check and package suites are preserved under `upstream.<system>.checks` and `upstream.<system>.packages`.
-
 ### Cabal
 
 Inside `nix develop` (or with GHC + LLVM + WASI tools on `PATH`):

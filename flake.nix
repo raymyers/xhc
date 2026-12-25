@@ -121,11 +121,6 @@
         '';
       });
 
-    upstream = core.forAllSystems (pkgs: {
-      checks = (mkChecks pkgs).checks // aihcReleaseFor pkgs;
-      packages = mkPackages pkgs // (mkChecks pkgs).packages;
-    });
-
     devShells = core.forAllSystems mkDevShells;
   };
 }
