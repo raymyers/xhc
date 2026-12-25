@@ -1,0 +1,14 @@
+---
+extensions: []
+modules:
+- |
+  module Main where
+  x = unknownVar
+annotated:
+- |
+  module Main where
+  x = unknownVar
+  │   └─ v Error unbound
+  └─ v Main
+status: pass
+reason: ''

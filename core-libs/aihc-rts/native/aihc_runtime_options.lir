@@ -1,0 +1,1085 @@
+; The runtime-option parser, written in Lir. See docs/lir.md.
+;
+; The host hands the runtime its arguments as one buffer of strings, each
+; ended by a zero byte, and the buffer itself ends with the terminator of its
+; last string. This unit removes the RTS options from that buffer before the
+; Haskell machine starts and keeps what remains for getArgs, getProgName, and
+; withArgs:
+;
+;   +RTS   starts the RTS options; every argument up to -RTS is one
+;   -RTS   ends the RTS options
+;   --RTS  ends option processing; every later argument is a program argument
+;
+; The first argument is the program name and never an option. The recognized
+; options are the ones that @aihc_rts_parse_option names, for example
+; -M<size>, a heap limit with an optional K, M, G, or T suffix. Some GHC
+; options have no meaning here, and the parser accepts and ignores them.
+; -T makes GHC.Stats give the runtime statistics, as it does in GHC.
+; -l[classes] writes the eventlog, and -ol<file> names its file, as in GHC.
+; See aihc_eventlog.c.
+; -hT, -hi, and -he write a heap profile, -i<seconds> sets its census interval,
+; and -po<stem> names its file, as in GHC. See aihc_heap_profile.c.
+; -om<file> writes the memory log: one line of memory accounts for each
+; gen2 cycle. GHC has no such option. See aihc_heap_profile.c.
+; Static reference tables always determine static object liveness.
+;
+; The executable can hold default RTS options: the options that the
+; -with-rtsopts option of its Cabal stanza gives. The entry unit gives them
+; to the runtime before the arguments. The parser applies them first, thus
+; an option of the command line replaces a default option. A package writes
+; its default options for the GHC runtime, so the parser applies only the
+; ones that mean the same here (-N, -maxN, -M, -A, and -T) and ignores the
+; others.
+;
+; The environment arrives the same way: one buffer of NAME=VALUE strings,
+; each ended by a zero byte. The one recognized variable is AIHC_RTS_STATS,
+; whose value names the file that receives the runtime statistics on exit.
+; The buffer is kept whole as well, for lookupEnv and getEnvironment.
+;
+; The parsed options and the kept arguments live in the globals below, and
+; the C runtime reads them through the accessor functions, so no C structure
+; describes them. The host converts argv and the environment to the buffers
+; in C, since the width of a C pointer is the one thing a Lir unit does not
+; know.
+
+extern func @aihc_rts_publish_array(ptr) -> ptr cc c
+extern func @aihc_fail(ptr) cc c
+extern func @aihc_host_byte_array(ptr, ptr, i64) -> ptr cc c
+extern func @aihc_byte_array_contents(ptr) -> ptr cc c
+extern func @aihc_byte_array_get_size(ptr) -> i64 cc c
+extern func @aihc_memory_copy(ptr, ptr, i64) cc c
+extern func @aihc_host_processor_count() -> i64 cc c
+extern func @aihc_eventlog_request(ptr) cc c
+extern func @aihc_eventlog_set_path(ptr) cc c
+extern func @aihc_heap_profile_request(ptr) cc c
+extern func @aihc_heap_profile_set_interval(ptr) cc c
+extern func @aihc_heap_profile_set_stem(ptr) cc c
+extern func @aihc_memory_log_request(ptr) cc c
+
+; The kept arguments, and the number of bytes they occupy.
+global @aihc_program_argument_buffer: ptr
+global @aihc_program_argument_bytes: i64
+; The default RTS options of the executable, and the number of bytes they
+; occupy: one string for each option, each ended by a zero byte. The data
+; belongs to the entry unit, so the collector does not move it.
+global @aihc_rts_default_options: ptr
+global @aihc_rts_default_options_bytes: i64
+; The kept environment, and the number of bytes it occupies. The host hands
+; it over once, before the machine starts, and nothing replaces it later.
+global @aihc_program_environment_buffer: ptr
+global @aihc_program_environment_bytes: i64
+; The RTS options of the process. Every one of them is zero until the host
+; initializes the arguments, so a program without options gets the defaults.
+global @aihc_rts_option_heap_max_bytes: i64
+global @aihc_rts_option_heap_limit_enabled: i64
+; The generational collector: -A sets the nursery bytes, -F the growth
+; factor of gen2, and -k the mark work for each promoted byte. Zero means the
+; default.
+global @aihc_rts_option_nursery_bytes: i64
+; -n sets the nursery block size. Zero selects the default.
+global @aihc_rts_option_nursery_block_bytes: i64
+; -R sets the budget of barrier work between two collections. Zero selects
+; the nursery size.
+global @aihc_rts_option_barrier_budget_bytes: i64
+; -N sets the number of capabilities. Zero selects one. -N without a number
+; selects the number of processors, and -maxN sets the number of processors
+; with the given number as the maximum.
+global @aihc_rts_option_capabilities: i64
+; -B sets the number of collections that a survivor stays in gen1. Zero is a
+; valid count, so a second global records that the option is present.
+global @aihc_rts_option_gen1_collections: i64
+global @aihc_rts_option_gen1_collections_set: i64
+global @aihc_rts_option_gen2_factor: i64
+global @aihc_rts_option_mark_factor: i64
+; -T sets this to one: GHC.Stats then gives the runtime statistics.
+global @aihc_rts_option_statistics: i64
+; The zero-terminated path of the statistics file, or null when the
+; environment does not request one.
+global @aihc_rts_option_stats_path: ptr
+
+data @aihc_rts_start_marker align 1 = { bytes "+RTS", zero 1 }
+data @aihc_rts_end_marker align 1 = { bytes "-RTS", zero 1 }
+data @aihc_rts_stop_marker align 1 = { bytes "--RTS", zero 1 }
+data @aihc_rts_max_capabilities_prefix align 1 = { bytes "-maxN", zero 1 }
+data @aihc_rts_stats_variable align 1 = { bytes "AIHC_RTS_STATS=", zero 1 }
+
+data @aihc_rts_missing_size_message align 1 = {
+  bytes "missing size for RTS option -M", zero 1
+}
+
+data @aihc_rts_size_too_large_message align 1 = {
+  bytes "size for RTS option -M is too large", zero 1
+}
+
+data @aihc_rts_invalid_size_message align 1 = {
+  bytes "invalid size for RTS option -M", zero 1
+}
+
+data @aihc_rts_unknown_option_message align 1 = {
+  bytes "unknown RTS option", zero 1
+}
+
+; Keep the default RTS options of the executable. The entry unit calls this
+; before the host initializes the arguments.
+export func @aihc_runtime_default_options(%buffer: ptr, %length: i64) cc c {
+entry:
+  global.set @aihc_rts_default_options, %buffer
+  global.set @aihc_rts_default_options_bytes, %length
+  return
+}
+
+export func @aihc_rts_heap_max_bytes() -> i64 cc c {
+entry:
+  %value = global.get @aihc_rts_option_heap_max_bytes
+  return %value
+}
+
+export func @aihc_rts_heap_limit_enabled() -> i64 cc c {
+entry:
+  %value = global.get @aihc_rts_option_heap_limit_enabled
+  return %value
+}
+
+export func @aihc_rts_nursery_bytes() -> i64 cc c {
+entry:
+  %value = global.get @aihc_rts_option_nursery_bytes
+  return %value
+}
+
+export func @aihc_rts_nursery_block_bytes() -> i64 cc c {
+entry:
+  %value = global.get @aihc_rts_option_nursery_block_bytes
+  return %value
+}
+
+export func @aihc_rts_gen1_collections() -> i64 cc c {
+entry:
+  %value = global.get @aihc_rts_option_gen1_collections
+  return %value
+}
+
+export func @aihc_rts_gen1_collections_set() -> i64 cc c {
+entry:
+  %value = global.get @aihc_rts_option_gen1_collections_set
+  return %value
+}
+
+export func @aihc_rts_barrier_budget_bytes() -> i64 cc c {
+entry:
+  %value = global.get @aihc_rts_option_barrier_budget_bytes
+  return %value
+}
+
+export func @aihc_rts_capabilities() -> i64 cc c {
+entry:
+  %value = global.get @aihc_rts_option_capabilities
+  return %value
+}
+
+export func @aihc_rts_gen2_factor() -> i64 cc c {
+entry:
+  %value = global.get @aihc_rts_option_gen2_factor
+  return %value
+}
+
+export func @aihc_rts_mark_factor() -> i64 cc c {
+entry:
+  %value = global.get @aihc_rts_option_mark_factor
+  return %value
+}
+
+export func @aihc_rts_statistics_enabled() -> i64 cc c {
+entry:
+  %value = global.get @aihc_rts_option_statistics
+  return %value
+}
+
+export func @aihc_rts_stats_path() -> ptr cc c {
+entry:
+  %value = global.get @aihc_rts_option_stats_path
+  %absent = eq ptr %value, null
+  br %absent, none, contents
+none:
+  return null
+contents:
+  %path = call @aihc_byte_array_contents(%value)
+  return %path
+}
+
+; One when the zero-terminated string at %text equals the one at %expected.
+func @aihc_rts_text_is(%text: ptr, %expected: ptr) -> i64 {
+entry:
+  jump compare(0)
+
+compare(%index: i64):
+  %text_address = ptr.add %text, %index
+  %expected_address = ptr.add %expected, %index
+  %text_byte = load i8 [%text_address] align 1
+  %expected_byte = load i8 [%expected_address] align 1
+  %differ = ne i8 %text_byte, %expected_byte
+  br %differ, different, same
+
+same:
+  %end = eq i8 %text_byte, 0
+  %next = add i64 %index, 1
+  br %end, equal, compare(%next)
+
+different:
+  return 0
+
+equal:
+  return 1
+}
+
+; One when the zero-terminated string at %text starts with the one at
+; %prefix. The scan stops at the end of the prefix, so it never reads past
+; the terminator of a shorter text.
+func @aihc_rts_text_starts_with(%text: ptr, %prefix: ptr) -> i64 {
+entry:
+  jump compare(0)
+
+compare(%index: i64):
+  %prefix_address = ptr.add %prefix, %index
+  %prefix_byte = load i8 [%prefix_address] align 1
+  %end = eq i8 %prefix_byte, 0
+  br %end, matched, check
+
+check:
+  %text_address = ptr.add %text, %index
+  %text_byte = load i8 [%text_address] align 1
+  %differ = ne i8 %text_byte, %prefix_byte
+  %next = add i64 %index, 1
+  br %differ, different, compare(%next)
+
+different:
+  return 0
+
+matched:
+  return 1
+}
+
+; The number of bytes before the terminator of the string at %text.
+func @aihc_rts_text_length(%text: ptr) -> i64 {
+entry:
+  jump scan(0)
+
+scan(%index: i64):
+  %address = ptr.add %text, %index
+  %byte = load i8 [%address] align 1
+  %end = eq i8 %byte, 0
+  %next = add i64 %index, 1
+  br %end, done, scan(%next)
+
+done:
+  return %index
+}
+
+; The size after -M: a decimal number and an optional unit suffix. The
+; product must fit 64 bits, so every step checks before it multiplies.
+func @aihc_rts_parse_heap_size(%text: ptr) -> i64 {
+entry:
+  %first = load i8 [%text] align 1
+  %below = lt.u i8 %first, '0'
+  %above = gt.u i8 %first, '9'
+  %missing = or i1 %below, %above
+  br %missing, no_size, digit(%text, 0)
+
+no_size:
+  call @aihc_fail(@aihc_rts_missing_size_message)
+  trap "missing size for RTS option -M"
+
+digit(%cursor: ptr, %value: i64):
+  %byte = load i8 [%cursor] align 1
+  %under = lt.u i8 %byte, '0'
+  %over = gt.u i8 %byte, '9'
+  %done = or i1 %under, %over
+  br %done, unit(%cursor, %value), accumulate
+
+accumulate:
+  %narrow = sub i8 %byte, '0'
+  %digit = zext i8 %narrow to i64
+  ; %value * 10 + %digit fits when %value <= (2^64 - 1 - %digit) / 10.
+  %headroom = sub i64 -1, %digit
+  %bound = div.u i64 %headroom, 10
+  %overflows = gt.u i64 %value, %bound
+  br %overflows, too_large, advance
+
+advance:
+  %scaled = mul i64 %value, 10
+  %total = add i64 %scaled, %digit
+  %next = ptr.add %cursor, 1
+  jump digit(%next, %total)
+
+too_large:
+  call @aihc_fail(@aihc_rts_size_too_large_message)
+  trap "size for RTS option -M is too large"
+
+unit(%suffix: ptr, %count: i64):
+  %letter = load i8 [%suffix] align 1
+  switch i8 %letter {
+    0 -> scale(%suffix, %count, 1)
+    'K', 'k' -> scale_after(%suffix, %count, 1024)
+    'M', 'm' -> scale_after(%suffix, %count, 1048576)
+    'G', 'g' -> scale_after(%suffix, %count, 1073741824)
+    'T', 't' -> scale_after(%suffix, %count, 1099511627776)
+    default -> invalid
+  }
+
+scale_after(%letter_address: ptr, %amount: i64, %multiplier: i64):
+  %after = ptr.add %letter_address, 1
+  jump scale(%after, %amount, %multiplier)
+
+; The text must end after the suffix.
+scale(%end: ptr, %number: i64, %factor: i64):
+  %trailing = load i8 [%end] align 1
+  %junk = ne i8 %trailing, 0
+  br %junk, invalid, multiply
+
+multiply:
+  %limit = div.u i64 -1, %factor
+  %exceeds = gt.u i64 %number, %limit
+  br %exceeds, too_large, product
+
+product:
+  %bytes = mul i64 %number, %factor
+  return %bytes
+
+invalid:
+  call @aihc_fail(@aihc_rts_invalid_size_message)
+  trap "invalid size for RTS option -M"
+}
+
+; Apply one argument that sits between +RTS and -RTS.
+func @aihc_rts_parse_option(%argument: ptr) {
+entry:
+  %first = load i8 [%argument] align 1
+  %is_dash = eq i8 %first, '-'
+  br %is_dash, letter, unknown
+
+letter:
+  %second = load i8 [%argument + 1] align 1
+  %size_text = ptr.add %argument, 2
+  %is_heap_limit = eq i8 %second, 'M'
+  br %is_heap_limit, heap_limit, nursery_option
+
+heap_limit:
+  %size = call @aihc_rts_parse_heap_size(%size_text)
+  global.set @aihc_rts_option_heap_max_bytes, %size
+  global.set @aihc_rts_option_heap_limit_enabled, 1
+  return
+
+nursery_option:
+  %is_nursery = eq i8 %second, 'A'
+  br %is_nursery, nursery, block_option
+
+nursery:
+  %nursery_size = call @aihc_rts_parse_heap_size(%size_text)
+  global.set @aihc_rts_option_nursery_bytes, %nursery_size
+  return
+
+block_option:
+  %is_block = eq i8 %second, 'n'
+  br %is_block, block_size, budget_option
+
+budget_option:
+  %is_budget = eq i8 %second, 'R'
+  br %is_budget, budget, gen1_option
+
+budget:
+  %budget_bytes = call @aihc_rts_parse_heap_size(%size_text)
+  global.set @aihc_rts_option_barrier_budget_bytes, %budget_bytes
+  return
+
+block_size:
+  %block_bytes = call @aihc_rts_parse_heap_size(%size_text)
+  global.set @aihc_rts_option_nursery_block_bytes, %block_bytes
+  return
+
+gen1_option:
+  %is_gen1 = eq i8 %second, 'B'
+  br %is_gen1, gen1, factor_option
+
+gen1:
+  %gen1_count = call @aihc_rts_parse_heap_size(%size_text)
+  global.set @aihc_rts_option_gen1_collections, %gen1_count
+  global.set @aihc_rts_option_gen1_collections_set, 1
+  return
+
+factor_option:
+  %is_factor = eq i8 %second, 'F'
+  br %is_factor, factor, mark_option
+
+factor:
+  %factor_value = call @aihc_rts_parse_heap_size(%size_text)
+  global.set @aihc_rts_option_gen2_factor, %factor_value
+  return
+
+mark_option:
+  %is_mark = eq i8 %second, 'k'
+  br %is_mark, mark, capabilities_option
+
+capabilities_option:
+  %is_capabilities = eq i8 %second, 'N'
+  br %is_capabilities, capabilities, maximum_option
+
+; -N without a number selects one capability for each processor.
+capabilities:
+  %count_first = load i8 [%size_text] align 1
+  %no_count = eq i8 %count_first, 0
+  br %no_count, all_processors, counted_capabilities
+
+all_processors:
+  %all = call @aihc_host_processor_count()
+  global.set @aihc_rts_option_capabilities, %all
+  return
+
+counted_capabilities:
+  %capability_count = call @aihc_rts_parse_heap_size(%size_text)
+  global.set @aihc_rts_option_capabilities, %capability_count
+  return
+
+; -maxN<n> selects one capability for each processor, and not more than n.
+maximum_option:
+  %maximum = call @aihc_rts_text_starts_with(%argument, @aihc_rts_max_capabilities_prefix)
+  %is_maximum = ne i64 %maximum, 0
+  br %is_maximum, maximum_capabilities, statistics_option
+
+; -T takes no argument.
+statistics_option:
+  %is_statistics = eq i8 %second, 'T'
+  %statistics_end = load i8 [%size_text] align 1
+  %statistics_alone = eq i8 %statistics_end, 0
+  %statistics = and i1 %is_statistics, %statistics_alone
+  br %statistics, enable_statistics, eventlog_option
+
+enable_statistics:
+  global.set @aihc_rts_option_statistics, 1
+  return
+
+; -l takes an optional list of event classes.
+eventlog_option:
+  %is_eventlog = eq i8 %second, 'l'
+  br %is_eventlog, eventlog, eventlog_file_option
+
+eventlog:
+  call @aihc_eventlog_request(%size_text)
+  return
+
+; -ol<file> names the eventlog file.
+eventlog_file_option:
+  %is_output = eq i8 %second, 'o'
+  %output_kind = load i8 [%size_text] align 1
+  %is_log = eq i8 %output_kind, 'l'
+  %eventlog_file = and i1 %is_output, %is_log
+  br %eventlog_file, eventlog_path, memory_log_option
+
+eventlog_path:
+  %path_text = ptr.add %argument, 3
+  call @aihc_eventlog_set_path(%path_text)
+  return
+
+; -om<file> writes the memory log to the file.
+memory_log_option:
+  %is_memory = eq i8 %output_kind, 'm'
+  %memory_log = and i1 %is_output, %is_memory
+  br %memory_log, memory_log_path, heap_profile_option
+
+memory_log_path:
+  %memory_path_text = ptr.add %argument, 3
+  call @aihc_memory_log_request(%memory_path_text)
+  return
+
+; -h<mode> selects the heap profile: -hT by object kind, -hi by info table,
+; -he by era.
+heap_profile_option:
+  %is_heap_profile = eq i8 %second, 'h'
+  br %is_heap_profile, heap_profile, census_interval_option
+
+heap_profile:
+  call @aihc_heap_profile_request(%size_text)
+  return
+
+; -i<seconds> sets the census interval of the heap profile.
+census_interval_option:
+  %is_census_interval = eq i8 %second, 'i'
+  br %is_census_interval, census_interval, profile_stem_option
+
+census_interval:
+  call @aihc_heap_profile_set_interval(%size_text)
+  return
+
+; -po<stem> names the heap profile file: the stem with .hp added.
+profile_stem_option:
+  %is_profile = eq i8 %second, 'p'
+  %profile_kind = load i8 [%size_text] align 1
+  %is_profile_output = eq i8 %profile_kind, 'o'
+  %profile_stem = and i1 %is_profile, %is_profile_output
+  br %profile_stem, profile_stem_path, hint_option
+
+profile_stem_path:
+  %stem_text = ptr.add %argument, 3
+  call @aihc_heap_profile_set_stem(%stem_text)
+  return
+
+; GHC programs and users give these options for the GHC runtime. They tune
+; parts that this runtime does not have, or that it controls itself, thus
+; the parser accepts them and ignores them. A size must still be valid.
+;   -H[size]       the suggested heap size
+;   -K<size>       the stack limit: a stack here has no separate limit
+;   -s, -S, -t     the GHC statistics summary: use AIHC_RTS_STATS
+;   -I<seconds>    the idle collection delay
+;   -c[n]          the compacting collection of the oldest generation
+;   -qg, -qb, -qn, -qa, -qm   the parallel collector and thread placement
+hint_option:
+  switch i8 %second {
+    'H' -> suggested_heap
+    'K' -> checked_size
+    's', 'S', 't', 'I', 'c' -> ignored
+    'q' -> parallel_option
+    default -> unknown
+  }
+
+; -H without a size is valid.
+suggested_heap:
+  %heap_first = load i8 [%size_text] align 1
+  %no_heap_size = eq i8 %heap_first, 0
+  br %no_heap_size, ignored, checked_size
+
+checked_size:
+  %ignored_size = call @aihc_rts_parse_heap_size(%size_text)
+  return
+
+parallel_option:
+  %third = load i8 [%argument + 2] align 1
+  switch i8 %third {
+    'g', 'b', 'n', 'a', 'm' -> ignored
+    default -> unknown
+  }
+
+ignored:
+  return
+
+maximum_capabilities:
+  %maximum_text = ptr.add %argument, 5
+  %maximum_count = call @aihc_rts_parse_heap_size(%maximum_text)
+  %processors = call @aihc_host_processor_count()
+  %below_maximum = lt.u i64 %processors, %maximum_count
+  %limited = select i64 %below_maximum, %processors, %maximum_count
+  global.set @aihc_rts_option_capabilities, %limited
+  return
+
+mark:
+  %mark_value = call @aihc_rts_parse_heap_size(%size_text)
+  global.set @aihc_rts_option_mark_factor, %mark_value
+  return
+
+unknown:
+  call @aihc_fail(@aihc_rts_unknown_option_message)
+  trap "unknown RTS option"
+}
+
+; One when the string at %text is a size that cannot fail: one to seven
+; digits, an optional unit suffix, and the end. Seven digits and the largest
+; unit fit 64 bits.
+func @aihc_rts_size_is_plain(%text: ptr) -> i64 {
+entry:
+  jump digit(0)
+
+digit(%index: i64):
+  %address = ptr.add %text, %index
+  %byte = load i8 [%address] align 1
+  %under = lt.u i8 %byte, '0'
+  %over = gt.u i8 %byte, '9'
+  %done = or i1 %under, %over
+  br %done, suffix, more
+
+more:
+  %next = add i64 %index, 1
+  %long = gt.u i64 %next, 7
+  br %long, rejected, digit(%next)
+
+suffix:
+  %none = eq i64 %index, 0
+  br %none, rejected, unit
+
+unit:
+  switch i8 %byte {
+    0 -> accepted
+    'K', 'k', 'M', 'm', 'G', 'g', 'T', 't' -> last
+    default -> rejected
+  }
+
+; The text must end after the suffix.
+last:
+  %end_offset = add i64 %index, 1
+  %end_address = ptr.add %text, %end_offset
+  %end = load i8 [%end_address] align 1
+  %junk = ne i8 %end, 0
+  br %junk, rejected, accepted
+
+rejected:
+  return 0
+
+accepted:
+  return 1
+}
+
+; One when the runtime applies the default option at %argument. A package
+; writes its default options for the GHC runtime. Only -N, -maxN, -M, -A, and
+; -T mean the same here, and only a size that cannot fail is applied. The
+; runtime ignores each other default option, so no package fails at its
+; start because of one.
+func @aihc_rts_default_option_applies(%argument: ptr) -> i64 {
+entry:
+  %first = load i8 [%argument] align 1
+  %is_dash = eq i8 %first, '-'
+  br %is_dash, maximum_option, ignored
+
+maximum_option:
+  %maximum = call @aihc_rts_text_starts_with(%argument, @aihc_rts_max_capabilities_prefix)
+  %is_maximum = ne i64 %maximum, 0
+  br %is_maximum, maximum_size, letter
+
+maximum_size:
+  %maximum_text = ptr.add %argument, 5
+  %maximum_valid = call @aihc_rts_size_is_plain(%maximum_text)
+  return %maximum_valid
+
+letter:
+  %second = load i8 [%argument + 1] align 1
+  %size_text = ptr.add %argument, 2
+  switch i8 %second {
+    'N' -> capabilities
+    'M', 'A' -> sized
+    'T' -> statistics
+    default -> ignored
+  }
+
+; -T applies only without an argument.
+statistics:
+  %statistics_end = load i8 [%size_text] align 1
+  %statistics_alone = eq i8 %statistics_end, 0
+  br %statistics_alone, applied, ignored
+
+; -N without a number is valid.
+capabilities:
+  %count_first = load i8 [%size_text] align 1
+  %no_count = eq i8 %count_first, 0
+  br %no_count, applied, sized
+
+sized:
+  %valid = call @aihc_rts_size_is_plain(%size_text)
+  return %valid
+
+applied:
+  return 1
+
+ignored:
+  return 0
+}
+
+; Apply the default RTS options of the executable.
+func @aihc_rts_apply_default_options() {
+entry:
+  %buffer = global.get @aihc_rts_default_options
+  %length = global.get @aihc_rts_default_options_bytes
+  jump option(0)
+
+; %input is the offset of the next option.
+option(%input: i64):
+  %exhausted = ge.u i64 %input, %length
+  br %exhausted, done, examine
+
+examine:
+  %argument = ptr.add %buffer, %input
+  %applies = call @aihc_rts_default_option_applies(%argument)
+  %text_length = call @aihc_rts_text_length(%argument)
+  %size = add i64 %text_length, 1
+  %next = add i64 %input, %size
+  %skip = eq i64 %applies, 0
+  br %skip, option(%next), apply
+
+apply:
+  call @aihc_rts_parse_option(%argument)
+  jump option(%next)
+
+done:
+  return
+}
+
+; One when %length bytes at %buffer are a well-formed argument buffer: a
+; non-negative length, a buffer when the length is not zero, and a zero as
+; the last byte.
+func @aihc_rts_buffer_is_valid(%buffer: ptr, %length: i64) -> i64 {
+entry:
+  %negative = lt.s i64 %length, 0
+  %nonempty = ne i64 %length, 0
+  %missing = eq ptr %buffer, null
+  %missing_contents = and i1 %nonempty, %missing
+  %invalid = or i1 %negative, %missing_contents
+  br %invalid, rejected, terminator
+
+terminator:
+  br %nonempty, last_byte, accepted
+
+last_byte:
+  %last_offset = sub i64 %length, 1
+  %last_address = ptr.add %buffer, %last_offset
+  %last = load i8 [%last_address] align 1
+  %unterminated = ne i8 %last, 0
+  br %unterminated, rejected, accepted
+
+rejected:
+  return 0
+
+accepted:
+  return 1
+}
+
+; Make %environment the program environment and let the collector reclaim the previous one.
+func @aihc_rts_environment_install(%environment: ptr, %length: i64) {
+entry:
+  global.set @aihc_program_environment_buffer, %environment
+  global.set @aihc_program_environment_bytes, %length
+  return
+}
+
+; Make %arguments the program arguments and let the collector reclaim the previous ones.
+func @aihc_rts_install(%arguments: ptr, %length: i64) {
+entry:
+  global.set @aihc_program_argument_buffer, %arguments
+  global.set @aihc_program_argument_bytes, %length
+  return
+}
+
+; Parse the RTS options out of the buffer and keep the rest. The result is
+; zero, or minus one when the buffer is malformed and nothing changed.
+export func @aihc_parse_runtime_arguments(%capability: ptr, %scope: ptr, %buffer: ptr, %length: i64) -> i64 cc c {
+entry:
+  %valid = call @aihc_rts_buffer_is_valid(%buffer, %length)
+  %malformed = eq i64 %valid, 0
+  br %malformed, rejected, reset
+
+rejected:
+  return -1
+
+reset:
+  global.set @aihc_rts_option_heap_max_bytes, 0
+  global.set @aihc_rts_option_heap_limit_enabled, 0
+  ; The default options come first, so the options of the buffer replace them.
+  call @aihc_rts_apply_default_options()
+  ; An empty argument list still owns one byte, so the buffer is never null.
+  %empty = eq i64 %length, 0
+  %capacity = select i64 %empty, 1, %length
+  %arguments_owner = call @aihc_host_byte_array(%capability, %scope, %capacity)
+  %arguments = call @aihc_byte_array_contents(%arguments_owner)
+  jump argument(0, 0, 0, 0, 0)
+
+; %input is the offset of the next argument, %output the number of bytes kept
+; so far, and %index the position of the argument. %in_options is one between
+; +RTS and -RTS, and %stopped is one after --RTS.
+argument(%input: i64, %output: i64, %index: i64, %in_options: i1, %stopped: i1):
+  %exhausted = ge.u i64 %input, %length
+  br %exhausted, install, scan(%input)
+
+; The buffer ends with a zero byte, so this scan stops inside it.
+scan(%end: i64):
+  %address = ptr.add %buffer, %end
+  %byte = load i8 [%address] align 1
+  %terminated = eq i8 %byte, 0
+  %after = add i64 %end, 1
+  br %terminated, classify, scan(%after)
+
+classify:
+  %argument = ptr.add %buffer, %input
+  %text_length = sub i64 %end, %input
+  %size = add i64 %text_length, 1
+  %next_input = add i64 %end, 1
+  %next_index = add i64 %index, 1
+  %program_name = eq i64 %index, 0
+  %passthrough = or i1 %program_name, %stopped
+  br %passthrough, keep, examine
+
+examine:
+  br %in_options, inside, outside
+
+outside:
+  %starts = call @aihc_rts_text_is(%argument, @aihc_rts_start_marker)
+  %starting = ne i64 %starts, 0
+  br %starting, argument(%next_input, %output, %next_index, 1, 0), outside_stop
+
+outside_stop:
+  %stops = call @aihc_rts_text_is(%argument, @aihc_rts_stop_marker)
+  %stopping = ne i64 %stops, 0
+  br %stopping, argument(%next_input, %output, %next_index, 0, 1), keep
+
+inside:
+  %ends = call @aihc_rts_text_is(%argument, @aihc_rts_end_marker)
+  %ending = ne i64 %ends, 0
+  br %ending, argument(%next_input, %output, %next_index, 0, 0), option
+
+option:
+  call @aihc_rts_parse_option(%argument)
+  jump argument(%next_input, %output, %next_index, 1, 0)
+
+keep:
+  %destination = ptr.add %arguments, %output
+  call @aihc_memory_copy(%destination, %argument, %size)
+  %next_output = add i64 %output, %size
+  jump argument(%next_input, %next_output, %next_index, %in_options, %stopped)
+
+install:
+  call @aihc_rts_install(%arguments_owner, %output)
+  return 0
+}
+
+; Make %path the statistics file and let the collector reclaim the previous one.
+func @aihc_rts_set_stats_path(%path: ptr) {
+entry:
+  global.set @aihc_rts_option_stats_path, %path
+  return
+}
+
+; Take the runtime settings out of the environment. The buffer holds one
+; NAME=VALUE string per variable, each ended by a zero byte, and the buffer
+; ends with the terminator of its last string. The result is zero, or minus
+; one when the buffer is malformed and nothing changed. A variable with an
+; empty value counts as absent.
+export func @aihc_parse_runtime_environment(%capability: ptr, %scope: ptr, %buffer: ptr, %length: i64) -> i64 cc c {
+entry:
+  %valid = call @aihc_rts_buffer_is_valid(%buffer, %length)
+  %malformed = eq i64 %valid, 0
+  br %malformed, rejected, reset
+
+rejected:
+  return -1
+
+reset:
+  %no_environment = eq i64 %length, 0
+  br %no_environment, keep_empty, keep_copy
+
+keep_empty:
+  call @aihc_rts_environment_install(null, 0)
+  jump parse
+
+keep_copy:
+  %copy_owner = call @aihc_host_byte_array(%capability, %scope, %length)
+  %copy = call @aihc_byte_array_contents(%copy_owner)
+  call @aihc_memory_copy(%copy, %buffer, %length)
+  call @aihc_rts_environment_install(%copy_owner, %length)
+  jump parse
+
+parse:
+  call @aihc_rts_set_stats_path(null)
+  jump variable(0)
+
+; %input is the offset of the next variable.
+variable(%input: i64):
+  %exhausted = ge.u i64 %input, %length
+  br %exhausted, done, scan(%input)
+
+; The buffer ends with a zero byte, so this scan stops inside it.
+scan(%end: i64):
+  %address = ptr.add %buffer, %end
+  %byte = load i8 [%address] align 1
+  %terminated = eq i8 %byte, 0
+  %after = add i64 %end, 1
+  br %terminated, classify, scan(%after)
+
+classify:
+  %text = ptr.add %buffer, %input
+  %next_input = add i64 %end, 1
+  %matches = call @aihc_rts_text_starts_with(%text, @aihc_rts_stats_variable)
+  %is_stats = ne i64 %matches, 0
+  br %is_stats, value, variable(%next_input)
+
+; The value follows the name and its equals sign.
+value:
+  %prefix_length = call @aihc_rts_text_length(@aihc_rts_stats_variable)
+  %value_start = add i64 %input, %prefix_length
+  %value_length = sub i64 %end, %value_start
+  %empty = eq i64 %value_length, 0
+  br %empty, variable(%next_input), copy
+
+copy:
+  %value_address = ptr.add %buffer, %value_start
+  %size = add i64 %value_length, 1
+  %path_owner = call @aihc_host_byte_array(%capability, %scope, %size)
+  %path = call @aihc_byte_array_contents(%path_owner)
+  call @aihc_memory_copy(%path, %value_address, %size)
+  call @aihc_rts_set_stats_path(%path_owner)
+  jump variable(%next_input)
+
+done:
+  return 0
+}
+
+; The size of the kept environment buffer, in bytes.
+export func @aihc_program_environment_size() -> i64 cc c {
+entry:
+  %size = global.get @aihc_program_environment_bytes
+  return %size
+}
+
+; Copy the environment into %buffer when %capacity holds it. The result is
+; the size of the environment either way, or minus one when the buffer is
+; missing or the capacity is negative.
+export func @aihc_program_environment_copy(%buffer: ptr, %capacity: i64) -> i64 cc c {
+entry:
+  %required = global.get @aihc_program_environment_bytes
+  %negative = lt.s i64 %capacity, 0
+  %nonempty = ne i64 %capacity, 0
+  %missing = eq ptr %buffer, null
+  %missing_contents = and i1 %nonempty, %missing
+  %invalid = or i1 %negative, %missing_contents
+  br %invalid, rejected, measure
+
+rejected:
+  return -1
+
+measure:
+  %fits = ge.s i64 %capacity, %required
+  %present = ne i64 %required, 0
+  %copies = and i1 %fits, %present
+  br %copies, transfer, done
+
+transfer:
+  %environment_owner = global.get @aihc_program_environment_buffer
+  %environment = call @aihc_byte_array_contents(%environment_owner)
+  call @aihc_memory_copy(%buffer, %environment, %required)
+  jump done
+
+done:
+  return %required
+}
+
+; Install an immutable byte array as the environment. This operation cannot
+; allocate or collect.
+export func @aihc_program_environment_replace(%array: ptr, %length: i64) -> i64 cc c {
+entry:
+  %empty = eq i64 %length, 0
+  br %empty, clear, check
+clear:
+  call @aihc_rts_environment_install(null, 0)
+  return 0
+check:
+  %absent = eq ptr %array, null
+  br %absent, rejected, bounds
+bounds:
+  %size = call @aihc_byte_array_get_size(%array)
+  %outside = gt.u i64 %length, %size
+  br %outside, rejected, validate
+validate:
+  %buffer = call @aihc_byte_array_contents(%array)
+  %valid = call @aihc_rts_buffer_is_valid(%buffer, %length)
+  %malformed = eq i64 %valid, 0
+  br %malformed, rejected, install
+rejected:
+  return -1
+install:
+  %published = call @aihc_rts_publish_array(%array)
+  call @aihc_rts_environment_install(%published, %length)
+  return 0
+}
+
+export func @aihc_program_arguments_size() -> i64 cc c {
+entry:
+  %size = global.get @aihc_program_argument_bytes
+  return %size
+}
+
+; Copy the arguments into %buffer when %capacity holds them. The result is
+; the size of the arguments either way, or minus one when the buffer is
+; missing or the capacity is negative.
+export func @aihc_program_arguments_copy(%buffer: ptr, %capacity: i64) -> i64 cc c {
+entry:
+  %required = global.get @aihc_program_argument_bytes
+  %negative = lt.s i64 %capacity, 0
+  %nonempty = ne i64 %capacity, 0
+  %missing = eq ptr %buffer, null
+  %missing_contents = and i1 %nonempty, %missing
+  %invalid = or i1 %negative, %missing_contents
+  br %invalid, rejected, measure
+
+rejected:
+  return -1
+
+measure:
+  %fits = ge.s i64 %capacity, %required
+  %present = ne i64 %required, 0
+  %copies = and i1 %fits, %present
+  br %copies, transfer, done
+
+transfer:
+  %arguments_owner = global.get @aihc_program_argument_buffer
+  %arguments = call @aihc_byte_array_contents(%arguments_owner)
+  call @aihc_memory_copy(%buffer, %arguments, %required)
+  jump done
+
+done:
+  return %required
+}
+
+; Install an immutable byte array. This operation cannot allocate or collect.
+export func @aihc_program_arguments_replace(%array: ptr, %length: i64) -> i64 cc c {
+entry:
+  %empty = eq i64 %length, 0
+  br %empty, clear, check
+clear:
+  call @aihc_rts_install(null, 0)
+  return 0
+check:
+  %absent = eq ptr %array, null
+  br %absent, rejected, bounds
+bounds:
+  %size = call @aihc_byte_array_get_size(%array)
+  %outside = gt.u i64 %length, %size
+  br %outside, rejected, validate
+validate:
+  %buffer = call @aihc_byte_array_contents(%array)
+  %valid = call @aihc_rts_buffer_is_valid(%buffer, %length)
+  %malformed = eq i64 %valid, 0
+  br %malformed, rejected, install
+rejected:
+  return -1
+install:
+  %published = call @aihc_rts_publish_array(%array)
+  call @aihc_rts_install(%published, %length)
+  return 0
+}
+
+; The collector updates these process roots after each relocation.
+export func @aihc_rts_root(%index: i64) -> ptr cc c {
+entry:
+  switch i64 %index {
+    0 -> arguments
+    1 -> environment
+    default -> statistics
+  }
+arguments:
+  %arguments = global.get @aihc_program_argument_buffer
+  return %arguments
+environment:
+  %environment = global.get @aihc_program_environment_buffer
+  return %environment
+statistics:
+  %statistics = global.get @aihc_rts_option_stats_path
+  return %statistics
+}
+export func @aihc_rts_set_root(%index: i64, %value: ptr) cc c {
+entry:
+  switch i64 %index {
+    0 -> arguments
+    1 -> environment
+    default -> statistics
+  }
+arguments:
+  global.set @aihc_program_argument_buffer, %value
+  return
+environment:
+  global.set @aihc_program_environment_buffer, %value
+  return
+statistics:
+  global.set @aihc_rts_option_stats_path, %value
+  return
+}

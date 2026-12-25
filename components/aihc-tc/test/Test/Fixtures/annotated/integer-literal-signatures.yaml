@@ -1,0 +1,59 @@
+annotated:
+- |-
+  module GHC.Num where
+  import GHC.Prim (Int#)
+  import GHC.Types (Int (..))
+  data Integer = IS Int#
+       │         └─ type: GHC.Prim.Int# → Integer
+       └─ type: Type
+  class Num a where
+  └─ class methods: fromInteger ∷ ∀ a. (Num a) ⇒ Integer → a
+    fromInteger :: Integer -> a
+  instance Num Int where
+  └─ $fNumInt ∷ () ⇒ Num Int
+    fromInteger (IS x) = I# x
+    │            │  └─ type: GHC.Prim.Int#
+    │            └─ type: Integer
+    └─ fromInteger ∷ Integer → Int
+  instance Num Integer where
+  └─ $fNumInteger ∷ () ⇒ Num Integer
+    fromInteger x = x
+    │           └─ type: Integer
+    └─ fromInteger ∷ Integer → Integer
+- |-
+  module Main where
+  import GHC.Num (Integer)
+  import GHC.Types (Int)
+  asInt :: Int
+  asInt = 1 :: Int
+  │       └─ type: GHC.Types.Int; type-args: Int; evidence: $fNumInt
+  └─ type: GHC.Types.Int
+  asInteger :: Integer
+  asInteger = 1 :: Integer
+  │           └─ type: GHC.Num.Integer; type-args: Integer; evidence: $fNumInteger
+  └─ type: GHC.Num.Integer
+extensions:
+- MagicHash
+modules:
+- |
+  module GHC.Num where
+  import GHC.Prim (Int#)
+  import GHC.Types (Int (..))
+  data Integer = IS Int#
+  class Num a where
+    fromInteger :: Integer -> a
+  instance Num Int where
+    fromInteger (IS x) = I# x
+  instance Num Integer where
+    fromInteger x = x
+- |
+  module Main where
+  import GHC.Num (Integer)
+  import GHC.Types (Int)
+  asInt :: Int
+  asInt = 1 :: Int
+  asInteger :: Integer
+  asInteger = 1 :: Integer
+reason: expression signatures constrain overloaded integer literals to concrete
+  GHC.Num instances
+status: pass

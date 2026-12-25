@@ -1,0 +1,38 @@
+extensions: []
+modules:
+  - |
+    module Test where
+    data Flag = Off | On
+    class Parent a where
+      parent :: a -> Flag
+expected: |-
+  scope 1 = "" Test
+  scope 2 = "aihc-prim" GHC.Types
+
+  import headers
+    constructors [2.cLifted, 2.cUnlifted] 2.tLevity :: sType;
+    2.sLiftedRep :: tRuntimeRep;
+    constructors [2.cVecRep, 2.cTupleRep, 2.cSumRep, 2.cBoxedRep, 2.cIntRep, 2.cInt8Rep, 2.cInt16Rep, 2.cInt32Rep, 2.cInt64Rep, 2.cWordRep, 2.cWord8Rep, 2.cWord16Rep, 2.cWord32Rep, 2.cWord64Rep, 2.cAddrRep, 2.cFloatRep, 2.cDoubleRep] 2.tRuntimeRep :: sType;
+    2.tTYPE :: ∀(rep : tRuntimeRep). sType;
+    2.sType :: sType;
+    2.cBoxedRep :: tLevity → tRuntimeRep;
+    2.cLifted :: tLevity
+
+  import synonyms
+    2.sLiftedRep = cBoxedRep cLifted;
+    2.sType = tTYPE sLiftedRep
+
+  pub type 1.tFlag :: sType {
+    pub 1.cOff :: tFlag;
+    pub 1.cOn :: tFlag
+  }
+
+  pub type 1.t$Dict$Parent (a : sType) :: sType {}
+
+  axiom 1.$ax$Dict$Parent (a : sType) : t$Dict$Parent a ~R a → tFlag
+
+  pub val 1.vparent :: ∀(a : sType). t$Dict$Parent a → a → tFlag
+    = Λ(a : sType). λ($dParent : t$Dict$Parent a).
+      $dParent ▷ axiom-co $ax$Dict$Parent @a
+status: pass
+reason: A class becomes a dictionary data type with a full constructor type.

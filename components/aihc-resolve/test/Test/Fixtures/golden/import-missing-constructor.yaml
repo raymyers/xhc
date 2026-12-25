@@ -1,0 +1,24 @@
+annotated:
+- |-
+  module Main where
+  import ValidModule (FoundType(MissingConstructor))
+                                └─ v Error not exported
+  x = MissingConstructor
+  │   └─ v Error unbound
+  └─ v Main
+- |-
+  module ValidModule where
+  data FoundType = FoundConstructor
+       │           └─ v ValidModule
+       └─ t ValidModule
+extensions: []
+modules:
+- |
+  module ValidModule where
+  data FoundType = FoundConstructor
+- |
+  module Main where
+  import ValidModule (FoundType(MissingConstructor))
+  x = MissingConstructor
+reason: ''
+status: pass

@@ -1,0 +1,61 @@
+cabal-version: 3.8
+name: aihc-rts
+version: 1.0.2
+build-type: Simple
+license: NONE
+synopsis: The AIHC runtime system, standing in for the GHC rts package
+description:
+  The C and Lir units every compiled program links: the machine, the
+  semispace collector, the host layer of the target, and the Lir runtime
+  units. The package has no Haskell modules. Its objects reach a program
+  through the ordinary package link, so a change to a runtime source is a
+  change to this package, and the store fingerprints it like any other.
+
+  The Lir units are named by the aihc-specific field x-aihc-lir-sources.
+  That field names native/rts.lir alone: rts.lir includes every other Lir
+  unit, so the runtime compiles to one object and a backend optimizes
+  across the unit boundaries. The included files are read through the
+  include expansion, which reports them, and the store fingerprints those
+  as well as the file the field names.
+
+  The wasm32-wasip3 host takes the WASI 0.3 bindings under wasm/generated,
+  which wit-bindgen writes from the world in core-libs/aihc-data/wasm/wit.
+  Regenerate them with scripts/update-wit-bindings.sh.
+
+library
+  default-language: GHC2021
+  include-dirs: native
+  c-sources:
+    native/aihc_eventlog.c
+    native/aihc_gc.c
+    native/aihc_heap_profile.c
+    native/aihc_heap_regions.c
+    native/aihc_info_sources.c
+    native/aihc_limbs.c
+    native/aihc_runtime.c
+    native/aihc_ticky.c
+
+  x-aihc-lir-sources: native/rts.lir
+  cc-options:
+    -O2
+    -std=c11
+    -Wall
+    -Wextra
+    -Werror
+
+  if os(wasi)
+    include-dirs:
+      wasm
+      wasm/generated
+
+    c-sources:
+      native/aihc_host_wasip3.c
+      wasm/aihc_wasip3.c
+      wasm/aihc_wasip3_libc.c
+      wasm/generated/command.c
+  else
+    c-sources:
+      native/aihc_cost_profile.c
+      native/aihc_fuzz.c
+      native/aihc_host_posix.c
+      native/aihc_hpc.c

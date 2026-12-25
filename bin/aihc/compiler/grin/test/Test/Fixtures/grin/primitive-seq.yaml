@@ -1,0 +1,21 @@
+expected: |-
+  scope 1 = "" Test
+
+  pub constructor 1.First []
+
+  pub constructor 1.Second []
+
+  pub global 1.value = (F1.$value_thunk)
+
+  1.$value_thunk -> BoxedRep Lifted =
+    constant global-ref 1.Second
+extensions: []
+source: |
+  module Test where
+  import GHC.Prim (seq)
+  data First = First
+  data Second = Second
+  value :: Second
+  value = seq First Second
+reason: a saturated seq is a System FC case, and its scrutinee is a constructor, thus the GRIN result is the second argument
+status: pass

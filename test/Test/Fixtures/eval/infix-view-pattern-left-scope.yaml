@@ -1,0 +1,14 @@
+extensions: [ViewPatterns]
+modules:
+  - |
+    {-# LANGUAGE ViewPatterns #-}
+    module Test where
+    data Pair = Bool :*: Bool
+    f :: Pair -> Bool
+    f (x :*: (const x -> y)) = y
+    result = f (True :*: False)
+expression: result
+output: 'True'
+status: pass
+reason: >
+  The left operand variable of an infix pattern is in scope in the right view pattern, as in GHC.

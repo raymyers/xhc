@@ -1,0 +1,14 @@
+extensions: [ViewPatterns]
+modules:
+  - |
+    {-# LANGUAGE ViewPatterns #-}
+    module Test where
+    data Pair = Pair {first :: Bool, second :: Bool}
+    f :: Pair -> Bool
+    f Pair { first = x, second = (const x -> y) } = y
+    result = f (Pair True False)
+expression: result
+output: 'True'
+status: pass
+reason: >
+  An earlier record field variable is in scope in a later view pattern, as in GHC.

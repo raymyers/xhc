@@ -1,0 +1,482 @@
+{-# LANGUAGE OverloadedStrings #-}
+
+module Test.Fc.Properties
+  ( fcPropertyTests,
+  )
+where
+
+import Aihc.Fc
+import Aihc.Resolve (PackageId (..))
+import Aihc.Tc.Types (Unique (..))
+import Data.Map.Strict qualified as Map
+import Data.Set qualified as Set
+import Data.Text (Text)
+import Data.Text qualified as T
+import Hedgehog (Gen, Property, annotate, failure, forAll, property, (===))
+import Hedgehog.Gen qualified as Gen
+import Hedgehog.Range qualified as Range
+import Test.Tasty (TestTree, testGroup)
+import Test.Tasty.Hedgehog (testProperty)
+
+fcPropertyTests :: TestTree
+fcPropertyTests =
+  testGroup
+    "SystemFC properties"
+    [ testProperty "parseProgram . renderProgram = id" prop_programRoundTrip,
+      testProperty "tidyProgram is idempotent" prop_tidyIdempotent,
+      testProperty "tidyProgram output round trips" prop_tidyRoundTrip,
+      testProperty "t prefix stores Bool" prop_prefixStrip,
+      testProperty "uses have no type suffix" prop_noUseTypes,
+      testProperty "alpha-equivalent primitive types share one alias" prop_primitiveAliasUpToBinders
+    ]
+
+-- | Two calls of one primitive whose types differ only in the names of
+-- their binders. The program round-trips exactly as it is. In the
+-- canonical form, the two types are equal, so they print as one import
+-- and use the same alias, and the program also round-trips exactly.
+prop_primitiveAliasUpToBinders :: Property
+prop_primitiveAliasUpToBinders = property $ do
+  roundTrips primitiveProgram
+  let program = canonicalForeignCalls primitiveProgram
+      printed = renderProgram program
+      importLines = filter (T.isInfixOf "= 1.vraise# ::") (T.lines printed)
+  annotate (T.unpack printed)
+  length importLines === 1
+  T.count "prim raise#" printed === 2
+  T.isInfixOf "raise#{1}" printed === False
+  roundTrips program
+  where
+    roundTrips original = do
+      let text = renderProgram original
+      annotate (T.unpack text)
+      case parseProgram text of
+        Left parseError -> do
+          annotate (renderParseError parseError)
+          failure
+        Right parsed -> parsed === original
+    call variable =
+      ForeignCall
+        { foreignCallName = valueNameTop "raise#",
+          foreignCallConvention = Prim,
+          foreignCallDependencies = [],
+          foreignCallType = TyForAll (Binder (localType variable) (TyCon (typeWired "Type"))) (TyVar (localType variable))
+        }
+    primitiveProgram =
+      identityProgram
+        { programDecls =
+            programDecls identityProgram
+              <> [ DeclVal
+                     ValDecl
+                       { valVis = Private,
+                         valInline = InlineDefault,
+                         valName = valueNameTop "uses",
+                         valType = TyCon (typeNameTop "Bool"),
+                         valBody = ExApp (ExForeignCall (call "a") [] []) (ExForeignCall (call "b") [] [])
+                       }
+                 ]
+        }
+
+prop_programRoundTrip :: Property
+prop_programRoundTrip = property $ do
+  program <- forAll genProgram
+  let printed = renderProgram program
+  annotate (T.unpack printed)
+  case parseProgram printed of
+    Left parseError -> do
+      annotate (renderParseError parseError)
+      failure
+    Right parsed -> parsed === program
+
+prop_tidyIdempotent :: Property
+prop_tidyIdempotent = property $ do
+  program <- forAll genTidyProgram
+  tidyProgram (tidyProgram program) === tidyProgram program
+
+prop_tidyRoundTrip :: Property
+prop_tidyRoundTrip = property $ do
+  program <- tidyProgram <$> forAll genTidyProgram
+  let printed = renderProgram program
+  annotate (T.unpack printed)
+  case parseProgram printed of
+    Left parseError -> do
+      annotate (renderParseError parseError)
+      failure
+    Right parsed -> parsed === program
+
+prop_prefixStrip :: Property
+prop_prefixStrip = property $ do
+  let printed = renderProgram boolProgram
+  annotate (T.unpack printed)
+  T.isInfixOf "1.tBool" printed === True
+  nameText (typeName (boolDecl boolProgram)) === "Bool"
+
+prop_noUseTypes :: Property
+prop_noUseTypes = property $ do
+  let printed = renderProgram boolProgram
+  annotate (T.unpack printed)
+  T.isInfixOf " : tycon" printed === False
+  T.isInfixOf ") : " printed === False
+
+boolDecl :: Program -> TypeDecl
+boolDecl program =
+  case programDecls program of
+    DeclType declaration : _ -> declaration
+    _ -> error "expected Bool type"
+
+boolProgram :: Program
+boolProgram = identityProgram
+
+primPackage :: PackageId
+primPackage = PackageId "aihc-prim"
+
+testPackage :: PackageId
+testPackage = PackageId ""
+
+typeNameTop :: Text -> Name
+typeNameTop text = Name text SortTypeConstructor (OriginTop testPackage "Test")
+
+valueNameTop :: Text -> Name
+valueNameTop text = Name text SortValue (OriginTop testPackage "Test")
+
+dataNameTop :: Text -> Name
+dataNameTop text = Name text SortDataConstructor (OriginTop testPackage "Test")
+
+synonymNameTop :: Text -> Name
+synonymNameTop text = Name text SortSynonym (OriginTop testPackage "Test")
+
+axiomNameTop :: Text -> Name
+axiomNameTop text = Name text SortAxiom (OriginTop testPackage "Test")
+
+typeWired :: Text -> Name
+typeWired text = Name text SortSynonym (OriginTop primPackage "GHC.Types")
+
+localType :: Text -> Name
+localType text = Name text SortTypeVariable (OriginLocal (Unique 0))
+
+localValue :: Text -> Name
+localValue text = Name text SortValue (OriginLocal (Unique 0))
+
+localTypeWith :: Int -> Text -> Name
+localTypeWith unique text = Name text SortTypeVariable (OriginLocal (Unique unique))
+
+localValueWith :: Int -> Text -> Name
+localValueWith unique text = Name text SortValue (OriginLocal (Unique unique))
+
+identityProgram :: Program
+identityProgram =
+  Program
+    { programImports = Imports mempty mempty mempty mempty mempty mempty mempty mempty,
+      programLocations = Map.empty,
+      programDecls =
+        [ DeclType
+            TypeDecl
+              { typeVis = Pub,
+                typeName = typeNameTop "Bool",
+                typeBinders = [],
+                typeResult = TyCon (typeWired "Type"),
+                typeRoles = [],
+                typeCons =
+                  [ ConDecl Pub (dataNameTop "False") (TyCon (typeNameTop "Bool")) HeapConstructor [],
+                    ConDecl Pub (dataNameTop "True") (TyCon (typeNameTop "Bool")) HeapConstructor []
+                  ]
+              },
+          DeclVal
+            ValDecl
+              { valVis = Private,
+                valInline = InlineDefault,
+                valName = valueNameTop "id",
+                valType =
+                  TyForAll
+                    (Binder (localType "a") (TyCon (typeWired "Type")))
+                    ( TyFun
+                        (TyCon (typeWired "LiftedRep"))
+                        (TyCon (typeWired "LiftedRep"))
+                        (TyVar (localType "a"))
+                        (TyVar (localType "a"))
+                    ),
+                valBody =
+                  ExTyLam
+                    (Binder (localType "a") (TyCon (typeWired "Type")))
+                    ( ExLam
+                        (Binder (localValue "x") (TyVar (localType "a")))
+                        (ExVar (localValue "x"))
+                    )
+              }
+        ]
+    }
+
+genProgram :: Gen Program
+-- The text format does not print source locations. Thus the generator
+-- makes programs without them.
+genProgram = Program <$> genImports <*> Gen.list (Range.linear 0 10) genDecl <*> pure Map.empty
+
+genImports :: Gen Imports
+genImports = do
+  headers <- genMap genHeaderName genType
+  synonyms <- genMap (synonymNameTop . ("ImportedS" <>) <$> genSuffix) genType
+  axioms <- Map.fromList <$> Gen.list (Range.linear 0 5) genImportedAxiom
+  binders <- genMap genLocalName genType
+  strictFields <- Map.fromList <$> (traverse (\name -> (,) name <$> genStrictFields) =<< Gen.subsequence (Map.keys headers))
+  dataCons <- Map.fromList <$> (traverse (\name -> (,) name <$> Gen.list (Range.linear 0 3) (dataNameTop . ("ImportedC" <>) <$> genSuffix)) =<< Gen.subsequence [name | name <- Map.keys headers, nameSort name == SortTypeConstructor])
+  strictParameters <- genMap (valueNameTop . ("strictV" <>) <$> genSuffix) (Gen.list (Range.linear 0 4) Gen.bool)
+  pure (Imports headers synonyms axioms binders mempty (Map.filter (not . null) strictFields) dataCons strictParameters)
+  where
+    genMap makeName makeValue = Map.fromList <$> Gen.list (Range.linear 0 5) ((,) <$> makeName <*> makeValue)
+    genHeaderName = do
+      suffix <- genSuffix
+      Gen.element
+        [ typeNameTop ("ImportedT" <> suffix),
+          dataNameTop ("ImportedC" <> suffix),
+          synonymNameTop ("ImportedS" <> suffix),
+          valueNameTop ("importedV" <> suffix)
+        ]
+    genLocalName = Gen.choice [genLocalTypeName, genLocalValueName]
+    genImportedAxiom = do
+      name <- axiomNameTop . ("importedAxiom" <>) <$> genSuffix
+      declaration <- AxiomDecl Private name <$> Gen.list (Range.linear 0 3) genTypeBinder <*> genRole <*> genType <*> genType
+      pure (name, declaration)
+
+genDecl :: Gen Decl
+genDecl =
+  Gen.choice
+    [ DeclType <$> genTypeDecl,
+      DeclSynonym <$> genSynonymDecl,
+      DeclAxiom <$> genAxiomDecl,
+      DeclVal <$> genValDecl,
+      DeclRule <$> genRuleDecl
+    ]
+
+genTypeDecl :: Gen TypeDecl
+genTypeDecl = do
+  name <- typeNameTop . ("T" <>) <$> genSuffix
+  binders <- Gen.list (Range.linear 0 3) genTypeBinder
+  roles <- traverse (const genRole) binders
+  TypeDecl
+    <$> genVis
+    <*> pure name
+    <*> pure binders
+    <*> genType
+    <*> pure roles
+    <*> Gen.list (Range.linear 0 3) (genConDecl name)
+
+genConDecl :: Name -> Gen ConDecl
+genConDecl typeName =
+  ConDecl
+    <$> genVis
+    <*> (dataNameTop . ("C" <>) <$> genSuffix)
+    <*> Gen.choice [pure (TyCon typeName), genType]
+    <*> pure HeapConstructor
+    <*> genStrictFields
+
+genStrictFields :: Gen [Int]
+genStrictFields = Set.toAscList . Set.fromList <$> Gen.list (Range.linear 0 3) (Gen.int (Range.linear 0 5))
+
+genSynonymDecl :: Gen SynonymDecl
+genSynonymDecl =
+  SynonymDecl
+    <$> genVis
+    <*> (synonymNameTop . ("S" <>) <$> genSuffix)
+    <*> Gen.list (Range.linear 0 3) genTypeBinder
+    <*> genType
+    <*> genType
+
+genAxiomDecl :: Gen AxiomDecl
+genAxiomDecl =
+  AxiomDecl
+    <$> genVis
+    <*> (axiomNameTop . ("axiom" <>) <$> genSuffix)
+    <*> Gen.list (Range.linear 0 3) genTypeBinder
+    <*> genRole
+    <*> genType
+    <*> genType
+
+genValDecl :: Gen ValDecl
+genValDecl =
+  ValDecl
+    <$> genVis
+    <*> (valueNameTop . ("f" <>) <$> genSuffix)
+    <*> genType
+    <*> Gen.choice [ExVar <$> genLocalValueName, genForeignCallExpr]
+    <*> genInlineSpec
+
+genInlineSpec :: Gen InlineSpec
+genInlineSpec =
+  Gen.choice
+    [ pure InlineDefault,
+      InlineAlways <$> genActivation,
+      InlineWhenUseful <$> genActivation,
+      -- A NOINLINE that allows every phase is what no pragma says, and the
+      -- text form leaves the activation of a plain noinline unsaid.
+      InlineNever <$> Gen.filter (/= AlwaysActive) genActivation
+    ]
+
+genActivation :: Gen RuleActivation
+genActivation = Gen.choice [pure AlwaysActive, ActiveAfter <$> phase, ActiveBefore <$> phase, pure NeverActive]
+  where
+    phase = Gen.int (Range.linear 0 3)
+
+genRuleDecl :: Gen RuleDecl
+genRuleDecl =
+  RuleDecl . ("rule" <>)
+    <$> genSuffix
+    <*> genActivation
+    <*> Gen.list (Range.linear 0 2) genTypeBinder
+    <*> Gen.list (Range.linear 0 2) (Binder <$> genLocalValueName <*> genType)
+    <*> genType
+    <*> (ExVar <$> genLocalValueName)
+    <*> (ExVar <$> genLocalValueName)
+
+genForeignCallExpr :: Gen Expr
+genForeignCallExpr =
+  ExForeignCall
+    <$> genForeignCall
+    <*> Gen.list (Range.linear 0 2) genType
+    <*> Gen.list (Range.linear 0 3) (ExVar <$> genLocalValueName)
+
+genForeignCall :: Gen ForeignCall
+genForeignCall =
+  (ForeignCall . valueNameTop . ("foreign" <>) <$> genSuffix)
+    <*> genCallingConvention
+    <*> Gen.list (Range.linear 0 4) genForeignImportDependency
+    <*> genType
+
+genForeignImportDependency :: Gen ForeignImportDependency
+genForeignImportDependency =
+  Gen.choice
+    [ ForeignAxiom . axiomNameTop . ("foreignAxiom" <>) <$> genSuffix,
+      ForeignConstructor . dataNameTop . ("ForeignConstructor" <>) <$> genSuffix
+    ]
+
+genCallingConvention :: Gen CallingConvention
+genCallingConvention =
+  Gen.choice
+    [ pure Prim,
+      CCall <$> genCCallSpec
+    ]
+
+genCCallSpec :: Gen CCallSpec
+genCCallSpec =
+  CCallSpec
+    <$> genForeignSymbol
+    <*> genCCallTarget
+    <*> genForeignSafety
+    <*> Gen.list (Range.linear 0 6) genCAbiType
+    <*> genCAbiType
+    <*> genForeignEffect
+
+genCCallTarget :: Gen CCallTarget
+genCCallTarget = Gen.element [CCallFunction, CCallAddress, CCallDynamic, CCallWrapper, CCallExport]
+
+genForeignSymbol :: Gen Text
+genForeignSymbol =
+  Gen.text
+    (Range.linear 0 16)
+    ( Gen.frequency
+        [ (12, Gen.alphaNum),
+          (1, Gen.element ['_', '.', '-', ' ', '\'', '"', '\\', '\n'])
+        ]
+    )
+
+genCAbiType :: Gen CAbiType
+genCAbiType = Gen.element [minBound .. maxBound]
+
+genForeignSafety :: Gen ForeignSafety
+genForeignSafety = Gen.element [ForeignUnsafe, ForeignSafe, ForeignInterruptible]
+
+genForeignEffect :: Gen ForeignEffect
+genForeignEffect = Gen.element [ForeignPure, ForeignRealWorld]
+
+genType :: Gen Type
+genType =
+  Gen.recursive
+    Gen.choice
+    [ TyVar <$> genLocalTypeName,
+      TyCon <$> genTypeName,
+      TyLit <$> genTypeName <*> genTyLit
+    ]
+    [ TyApp <$> genType <*> genType,
+      TyFun <$> genType <*> genType <*> genType <*> genType,
+      TyForAll <$> genTypeBinder <*> genType,
+      TyEq <$> genType <*> genType
+    ]
+
+genTyLit :: Gen TyLit
+genTyLit =
+  Gen.choice
+    [ TyLitNat . fromIntegral <$> Gen.int (Range.linear 0 100000),
+      TyLitSymbol <$> Gen.text (Range.linear 0 8) Gen.unicode,
+      TyLitChar <$> Gen.unicode
+    ]
+
+genTypeName :: Gen Name
+genTypeName =
+  Gen.choice
+    [ pure (typeWired "Type"),
+      pure (typeWired "LiftedRep"),
+      pure (typeWired "UnliftedRep"),
+      typeNameTop . ("T" <>) <$> genSuffix
+    ]
+
+genTypeBinder :: Gen Binder
+genTypeBinder =
+  Binder
+    <$> genLocalTypeName
+    <*> pure (TyCon (typeWired "Type"))
+
+genLocalTypeName :: Gen Name
+genLocalTypeName =
+  localTypeWith
+    <$> Gen.int (Range.linear 0 10000)
+    <*> (("tv" <>) <$> genSuffix)
+
+genLocalValueName :: Gen Name
+genLocalValueName =
+  localValueWith
+    <$> Gen.int (Range.linear 0 10000)
+    <*> (("x" <>) <$> genSuffix)
+
+genVis :: Gen Vis
+genVis = Gen.element [Pub, Private]
+
+genRole :: Gen Role
+genRole = Gen.element [Nominal, Representational, Phantom]
+
+genSuffix :: Gen Text
+genSuffix = Gen.text (Range.linear 1 4) Gen.lower
+
+genTidyProgram :: Gen Program
+genTidyProgram = do
+  typeUnique <- Gen.int (Range.linear 0 10000)
+  outerUnique <- Gen.int (Range.linear 0 10000)
+  innerOffset <- Gen.int (Range.linear 1 10000)
+  let typeVar = localTypeWith typeUnique "a"
+      outer = localValueWith outerUnique "a"
+      inner = localValueWith (outerUnique + innerOffset) "a"
+      kind = TyCon (typeWired "Type")
+      valueType = TyVar typeVar
+      lifted = TyCon (typeWired "LiftedRep")
+      functionType = TyFun lifted lifted valueType valueType
+  pure
+    Program
+      { programImports = Imports mempty mempty mempty mempty mempty mempty mempty mempty,
+        programLocations = Map.empty,
+        programDecls =
+          [ DeclVal
+              ValDecl
+                { valVis = Pub,
+                  valInline = InlineDefault,
+                  valName = valueNameTop "shadow",
+                  valType = TyForAll (Binder typeVar kind) functionType,
+                  valBody =
+                    ExTyLam
+                      (Binder typeVar kind)
+                      ( ExLam
+                          (Binder outer valueType)
+                          ( ExApp
+                              (ExLam (Binder inner valueType) (ExVar inner))
+                              (ExVar outer)
+                          )
+                      )
+                }
+          ]
+      }

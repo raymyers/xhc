@@ -1,0 +1,22 @@
+annotated:
+- |-
+  module Test where
+  data Bool = True | False
+       │      │      └─ type: Bool
+       │      └─ type: Bool
+       └─ type: Type
+  not True = False
+  │   └─ type: Bool
+  └─ type: Bool → Bool
+  not False = True
+  │   └─ type: Bool
+  └─ type: Bool → Bool
+extensions: []
+modules:
+- |
+  module Test where
+  data Bool = True | False
+  not True = False
+  not False = True
+reason: ''
+status: pass

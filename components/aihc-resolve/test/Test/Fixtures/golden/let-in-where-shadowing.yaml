@@ -1,0 +1,14 @@
+annotated:
+- |-
+  module Main where
+  fn x = let x = x in x where x = x
+  │  └─ v 0  │   │    └─ v 2  │   └─ v 1
+  └─ v Main  │   └─ v 2       └─ v 1
+             └─ v 2
+extensions: []
+modules:
+- |
+  module Main where
+  fn x = let x = x in x where x = x
+reason: ''
+status: pass

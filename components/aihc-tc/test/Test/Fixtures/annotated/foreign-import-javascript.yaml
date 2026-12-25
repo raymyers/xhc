@@ -1,0 +1,22 @@
+annotated:
+- |-
+  module Test where
+  data Double
+       └─ type: Type
+  data IO a
+       └─ type: Type → Type
+  foreign import javascript unsafe "performance.now" js_now :: IO Double
+  └─ type: IO Double
+  test = js_now
+  └─ type: IO Double
+extensions:
+- ForeignFunctionInterface
+modules:
+- |
+  module Test where
+  data Double
+  data IO a
+  foreign import javascript unsafe "performance.now" js_now :: IO Double
+  test = js_now
+reason: annotated output includes a javascript foreign import and a later use
+status: pass

@@ -1,0 +1,143 @@
+# Self-hosting package list
+
+AIHC is self-hosting when it can compile itself. The table below gives every
+package that aihc plans for the `aihc` executable, and `aihc` itself last.
+A package comes after all of its dependencies.
+
+`scripts/update-self-hosting-packages.sh` writes this file with
+`aihc plan bin/aihc --executable aihc`.
+The plan uses the default flags of aihc and the flags of `cabal.project`.
+The weekly
+[Generated Reports](../.github/workflows/generated-reports-update.yml)
+workflow runs the script.
+
+The table does not include the aihc core libraries, because they come with
+aihc. The "Source" column is `hackage:REVISION` for a Hackage release at a
+cabal file revision, or `local:PATH` for a package in this repository.
+
+## Packages
+
+| Package | Version | Source | Dependencies |
+| ------- | ------- | ------ | ------------ |
+| array | 0.5.8.0 | hackage:2 |  |
+| atomic-counter | 0.1.2.4 | hackage:0 |  |
+| base-orphans | 0.9.4 | hackage:0 |  |
+| colour | 2.3.7 | hackage:0 |  |
+| ansi-terminal-types | 1.1.3 | hackage:0 | colour |
+| ansi-terminal | 1.1.5 | hackage:0 | ansi-terminal-types, colour |
+| deepseq | 1.5.2.0 | hackage:0 |  |
+| bytestring | 0.12.2.0 | hackage:1 | deepseq |
+| appar | 0.1.8 | hackage:0 | bytestring |
+| base16-bytestring | 1.0.2.0 | hackage:1 | bytestring |
+| base64-bytestring | 1.2.1.0 | hackage:1 | bytestring |
+| containers | 0.8.1 | hackage:0 | array, deepseq |
+| binary | 0.8.9.3 | hackage:0 | array, bytestring, containers |
+| cereal | 0.5.8.3 | hackage:0 | array, bytestring, containers |
+| commutative-semigroups | 0.2.0.2 | hackage:0 | containers |
+| cryptohash-md5 | 0.11.101.0 | hackage:6 | bytestring |
+| cryptohash-sha256 | 0.11.102.1 | hackage:6 | bytestring |
+| data-default | 0.8.0.2 | hackage:0 | containers |
+| data-default-class | 0.2.0.0 | hackage:0 | data-default |
+| erf | 2.0.0.0 | hackage:0 |  |
+| groups | 0.5.3 | hackage:0 |  |
+| haskell-lexer | 1.2.1 | hackage:0 |  |
+| integer-gmp | 1.1 | hackage:0 |  |
+| integer-logarithms | 1.0.5 | hackage:0 | array |
+| network-byte-order | 0.1.10 | hackage:0 | bytestring |
+| parser-combinators | 1.4.0 | hackage:0 |  |
+| pretty | 1.1.3.6 | hackage:0 | deepseq |
+| primes | 0.2.1.0 | hackage:0 |  |
+| ram | 0.22.1 | hackage:0 | bytestring, deepseq |
+| splitmix | 0.1.3.2 | hackage:0 | deepseq |
+| stm | 2.5.3.1 | hackage:1 | array |
+| tagged | 0.9 | hackage:0 | deepseq |
+| boring | 0.2.2.1 | hackage:1 | tagged |
+| terminal-size | 0.3.4 | hackage:1 |  |
+| text | 2.1.5 | hackage:0 | array, binary, bytestring, deepseq |
+| blaze-builder | 0.4.4.1 | hackage:0 | bytestring, text |
+| mime-types | 0.1.2.2 | hackage:0 | bytestring, containers, text |
+| prettyprinter | 1.7.2 | hackage:0 | text |
+| prettyprinter-ansi-terminal | 1.1.4 | hackage:0 | ansi-terminal, prettyprinter, text |
+| th-compat | 0.1.7 | hackage:0 |  |
+| time | 1.15 | hackage:0 | deepseq |
+| cookie | 0.5.1 | hackage:0 | bytestring, data-default-class, deepseq, text, time |
+| time-hourglass | 0.3.0 | hackage:0 | deepseq |
+| transformers | 0.6.3.0 | hackage:2 |  |
+| distributive | 0.6.3 | hackage:0 | tagged, transformers |
+| barbies | 2.1.1.0 | hackage:0 | distributive, transformers |
+| mtl | 2.3.2 | hackage:1 | transformers |
+| exceptions | 0.10.12 | hackage:2 | mtl, stm, transformers |
+| os-string | 2.0.11 | hackage:1 | bytestring, deepseq, exceptions |
+| filepath | 1.5.5.0 | hackage:1 | bytestring, deepseq, exceptions, os-string |
+| aihc-cpp | 2.0.0.4 | hackage:0 | bytestring, containers, deepseq, filepath, text |
+| ech-config | 0.0.2 | hackage:0 | base16-bytestring, bytestring, filepath, network-byte-order |
+| hashable | 1.5.1.0 | hackage:0 | bytestring, containers, deepseq, filepath, os-string, text |
+| case-insensitive | 1.2.2.0 | hackage:0 | bytestring, deepseq, hashable, text |
+| constraints | 0.14.4 | hackage:0 | binary, boring, deepseq, hashable, mtl, transformers |
+| http-types | 0.12.6 | hackage:0 | bytestring, case-insensitive, text |
+| parsec | 3.1.18.0 | hackage:1 | bytestring, mtl, text |
+| network-uri | 2.6.4.2 | hackage:1 | deepseq, parsec, th-compat |
+| pretty-show | 1.10 | hackage:0 | array, filepath, haskell-lexer, pretty, text |
+| primitive | 0.9.1.0 | hackage:1 | deepseq, transformers |
+| random | 1.3.1 | hackage:1 | bytestring, deepseq, mtl, splitmix, transformers |
+| safe-exceptions | 0.1.7.4 | hackage:1 | deepseq, exceptions, transformers |
+| scientific | 0.3.10.0 | hackage:0 | binary, bytestring, containers, deepseq, hashable, integer-logarithms, primitive, text |
+| megaparsec | 9.8.3 | hackage:0 | array, bytestring, case-insensitive, containers, deepseq, mtl, parser-combinators, scientific, text, transformers |
+| aihc-cabal-syntax | 2.0.0.1 | hackage:0 | bytestring, containers, megaparsec, parser-combinators, text |
+| aihc-parser | 9.0.0.3 | hackage:0 | bytestring, containers, deepseq, megaparsec, prettyprinter, text |
+| text-short | 0.1.6.1 | hackage:0 | binary, bytestring, deepseq, hashable, text |
+| base16 | 2.0 | hackage:0 | bytestring, deepseq, primitive, text, text-short |
+| base64 | 2.1 | hackage:0 | bytestring, deepseq, text, text-short |
+| crypton | 2.3.4 | hackage:0 | base16, bytestring, deepseq, integer-gmp, primitive, ram, text |
+| crypton-asn1-types | 0.4.1 | hackage:0 | base16, bytestring, time-hourglass |
+| crypton-asn1-encoding | 0.11.0 | hackage:0 | bytestring, crypton-asn1-types, time-hourglass |
+| crypton-asn1-parse | 0.10.0 | hackage:0 | bytestring, crypton-asn1-types |
+| crypton-pem | 0.3.0 | hackage:0 | base64, bytestring, deepseq, text |
+| crypton-x509 | 1.11.1 | hackage:0 | bytestring, containers, crypton, crypton-asn1-encoding, crypton-asn1-parse, crypton-asn1-types, crypton-pem, ram, time-hourglass, transformers |
+| hpke | 0.4.0 | hackage:1 | base16-bytestring, bytestring, crypton, ram |
+| transformers-compat | 0.7.2 | hackage:0 | transformers |
+| mmorph | 1.2.2 | hackage:2 | mtl, transformers, transformers-compat |
+| transformers-base | 0.4.6.1 | hackage:0 | base-orphans, stm, transformers, transformers-compat |
+| monad-control | 1.0.3.1 | hackage:0 | stm, transformers, transformers-base, transformers-compat |
+| lifted-base | 0.2.3.12 | hackage:0 | monad-control, transformers-base |
+| unix | 2.8.8.0 | hackage:1 | bytestring, filepath, os-string, time |
+| directory-ospath-streaming | 0.3 | hackage:1 | atomic-counter, deepseq, filepath, os-string, unix |
+| file-io | 0.2.1 | hackage:0 | bytestring, deepseq, filepath, os-string, unix |
+| directory | 1.3.11.1 | hackage:0 | file-io, filepath, os-string, time, unix |
+| crypton-x509-store | 1.10.2 | hackage:1 | bytestring, containers, crypton, crypton-asn1-encoding, crypton-asn1-types, crypton-pem, crypton-x509, directory, filepath, mtl, unix |
+| crypton-x509-system | 1.10.2 | hackage:0 | bytestring, containers, crypton-x509, crypton-x509-store, directory, filepath, mtl |
+| network | 3.2.17.0 | hackage:0 | bytestring, deepseq, directory, stm |
+| crypton-socks | 0.6.2 | hackage:0 | bytestring, cereal, network |
+| iproute | 1.8.2 | hackage:0 | appar, bytestring, network |
+| crypton-x509-validation | 1.11.0 | hackage:1 | bytestring, containers, crypton, crypton-asn1-encoding, crypton-asn1-types, crypton-pem, crypton-x509, crypton-x509-store, data-default, iproute, mtl, ram, time-hourglass |
+| process | 1.6.30.0 | hackage:0 | deepseq, directory, filepath, os-string, unix |
+| optparse-applicative | 0.19.0.0 | hackage:1 | prettyprinter, prettyprinter-ansi-terminal, process, text, transformers |
+| tar | 0.7.2.0 | hackage:0 | array, bytestring, containers, deepseq, directory, directory-ospath-streaming, file-io, filepath, os-string, time, transformers |
+| tasty | 1.5.5 | hackage:0 | ansi-terminal, containers, optparse-applicative, stm, tagged, terminal-size, transformers, unix |
+| tasty-hunit | 0.10.3 | hackage:0 | tasty |
+| temporary | 1.3 | hackage:0 | directory, exceptions, filepath, random, transformers, unix |
+| unix-time | 0.6.0 | hackage:0 | binary, bytestring |
+| unliftio-core | 0.2.1.0 | hackage:4 | transformers |
+| resourcet | 1.3.0 | hackage:0 | containers, exceptions, mtl, primitive, transformers, unliftio-core |
+| unordered-containers | 0.2.21.1 | hackage:0 | deepseq, hashable |
+| async | 2.2.6 | hackage:0 | hashable, stm, unordered-containers |
+| concurrent-output | 1.10.21 | hackage:0 | ansi-terminal, async, directory, exceptions, process, stm, terminal-size, text, transformers, unix |
+| lifted-async | 0.11.0 | hackage:0 | async, constraints, lifted-base, monad-control, transformers-base |
+| vector-stream | 0.1.0.1 | hackage:4 |  |
+| vector | 0.13.2.0 | hackage:5 | deepseq, primitive, vector-stream |
+| monoid-subclasses | 1.2.6.1 | hackage:0 | bytestring, commutative-semigroups, containers, primes, text, vector |
+| monoidmap-internal | 0.5.3.0 | hackage:0 | containers, deepseq, monoid-subclasses |
+| monoidmap | 0.2.0.1 | hackage:0 | containers, deepseq, groups, monoid-subclasses, monoidmap-internal |
+| aihc-resolve | 0.3.9 | local:components/aihc-resolve | aihc-parser, containers, deepseq, monoidmap, text |
+| aihc-tc | 0.4.1 | local:components/aihc-tc | aihc-parser, aihc-resolve, containers, deepseq, monoidmap, text, transformers |
+| wl-pprint-annotated | 0.1.0.3 | hackage:2 | containers, deepseq, text |
+| hedgehog | 1.7 | hackage:1 | ansi-terminal, async, barbies, bytestring, concurrent-output, containers, deepseq, directory, erf, exceptions, lifted-async, mmorph, monad-control, mtl, pretty-show, primitive, random, resourcet, safe-exceptions, stm, text, time, transformers, transformers-base, wl-pprint-annotated |
+| tasty-hedgehog | 1.4.0.2 | hackage:9 | hedgehog, tagged, tasty |
+| zlib | 0.7.1.1 | hackage:1 | bytestring |
+| streaming-commons | 0.2.3.1 | hackage:0 | array, async, bytestring, directory, network, process, random, stm, text, transformers, unix, zlib |
+| http-client | 0.7.19 | hackage:0 | array, async, base64-bytestring, blaze-builder, bytestring, case-insensitive, containers, cookie, deepseq, exceptions, filepath, http-types, iproute, mime-types, network, network-uri, random, stm, streaming-commons, text, time, transformers |
+| tls | 2.7.1 | hackage:0 | base16-bytestring, bytestring, cereal, crypton, crypton-asn1-encoding, crypton-asn1-types, crypton-x509, crypton-x509-store, crypton-x509-validation, data-default, ech-config, hpke, mtl, network, ram, random, stm, transformers, unix-time, zlib |
+| crypton-connection | 0.4.6 | hackage:5 | bytestring, containers, crypton-socks, crypton-x509-store, crypton-x509-system, data-default, network, tls |
+| http-client-tls | 0.4.0 | hackage:0 | base16, bytestring, case-insensitive, containers, cryptohash-md5, crypton-connection, data-default, exceptions, http-client, http-types, network, network-uri, text, tls, transformers |
+| zstd | 0.1.4.0 | hackage:0 | bytestring, deepseq |
+| aihc | 1.0.2 | local:bin/aihc | aihc-cabal-syntax, aihc-cpp, aihc-parser, aihc-resolve, aihc-tc, array, async, binary, bytestring, containers, cryptohash-sha256, crypton-x509-system, deepseq, directory, filepath, hedgehog, http-client, http-client-tls, http-types, megaparsec, monoidmap, optparse-applicative, prettyprinter, primitive, process, stm, tar, tasty, tasty-hedgehog, tasty-hunit, temporary, terminal-size, text, time, transformers, unix, vector, zlib, zstd |

@@ -1,0 +1,50 @@
+# Lir module compiled by Aihc.Wasm.Lir.
+	.text
+	.functype	aihc_lir_trap (i32, i64) -> ()
+	.functype	.Lenter (i32, i32, i32, i32, i32, i32, i32) -> ()
+	.tabletype	__indirect_function_table, funcref
+
+	.section	.text..Lenter,"",@
+	.type	.Lenter,@function
+.Lenter:
+	.functype	.Lenter (i32, i32, i32, i32, i32, i32, i32) -> ()
+# entry
+	local.get	5
+	i32.load	0
+	i32.load	24
+	local.tee	3
+	i32.eqz
+	if
+	i32.const	.Llir_trap_0
+	i64.const	31
+	call	aihc_lir_trap
+	unreachable
+	end_if
+	local.get	0
+	local.get	1
+	local.get	2
+	local.get	5
+	i32.const	0
+	i32.add
+	local.get	5
+	i64.extend_i32_u
+	i32.wrap_i64
+	i32.const	4095
+	i32.or
+	i32.const	1
+	i32.add
+	local.get	5
+	i32.const	0
+	local.get	6
+	local.get	3
+	return_call_indirect	__indirect_function_table, (i32, i32, i32, i32, i32, i32, i32, i32) -> ()
+	end_function
+
+	.type	.Llir_trap_0,@object
+	.section	.rodata..Llir_trap_0,"",@
+.Llir_trap_0:
+	.ascii	"indirect call to a non-function"
+	.size	.Llir_trap_0, 31
+
+	.no_dead_strip	__indirect_function_table
+

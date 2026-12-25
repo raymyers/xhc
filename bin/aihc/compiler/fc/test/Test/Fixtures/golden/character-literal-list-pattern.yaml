@@ -1,0 +1,77 @@
+---
+extensions:
+- MagicHash
+modules:
+- |
+  module Test where
+
+  import GHC.Types (Char)
+
+  firstSpace :: [Char] -> Char
+  firstSpace (' ' : _) = 'y'
+  firstSpace _ = 'n'
+
+  emptyTail :: [Char] -> Char
+  emptyTail (_ : []) = 'y'
+  emptyTail _ = 'n'
+expected: |-
+  scope 1 = "" Test
+  scope 2 = "aihc-prim" GHC.Prim
+  scope 3 = "aihc-prim" GHC.Types
+
+  import headers
+    constructors [3.cC#] 3.tChar :: sType;
+    2.tChar# :: tTYPE cWordRep;
+    constructors [3.cLifted, 3.cUnlifted] 3.tLevity :: sType;
+    3.sLiftedRep :: tRuntimeRep;
+    constructors [3.cVecRep, 3.cTupleRep, 3.cSumRep, 3.cBoxedRep, 3.cIntRep, 3.cInt8Rep, 3.cInt16Rep, 3.cInt32Rep, 3.cInt64Rep, 3.cWordRep, 3.cWord8Rep, 3.cWord16Rep, 3.cWord32Rep, 3.cWord64Rep, 3.cAddrRep, 3.cFloatRep, 3.cDoubleRep] 3.tRuntimeRep :: sType;
+    3.tTYPE :: ∀(rep : tRuntimeRep). sType;
+    3.sType :: sType;
+    constructors [3.c[], 3.c:] 3.t[] :: ∀(a : sType). sType;
+    3.c: :: ∀(a : sType). a → t[] a → t[] a;
+    3.cBoxedRep :: tLevity → tRuntimeRep;
+    3.cC# :: FUN @cWordRep @sLiftedRep tChar# tChar;
+    3.cLifted :: tLevity;
+    3.cWordRep :: tRuntimeRep;
+    3.c[] :: ∀(a : sType). t[] a
+
+  import synonyms
+    3.sLiftedRep = cBoxedRep cLifted;
+    3.sType = tTYPE sLiftedRep
+
+  pub val 1.vfirstSpace :: t[] tChar → tChar
+    = λ(x : t[] tChar).
+      let _fail : t[] tChar → tChar =
+        λ(unused x{1} : t[] tChar).
+          cC# lit ('n'#cWordRep) :: tChar#;
+      case x of {
+        c: (_pat : tChar) (unused _pat{1} : t[] tChar) →
+          let! cC# (_pat{2} : tChar#) = _pat;
+          case _pat{2} of {
+            ' '#cWordRep →
+              cC# lit ('y'#cWordRep) :: tChar#;
+            _ →
+              _fail x
+          };
+        _ →
+          _fail x
+      }
+
+  pub val 1.vemptyTail :: t[] tChar → tChar
+    = λ(x : t[] tChar).
+      let _fail : t[] tChar → tChar =
+        λ(unused x{1} : t[] tChar).
+          cC# lit ('n'#cWordRep) :: tChar#;
+      case x of {
+        c: (unused _pat : tChar) (_pat{1} : t[] tChar) →
+          case _pat{1} of {
+            c[] →
+              cC# lit ('y'#cWordRep) :: tChar#;
+            _ →
+              _fail x
+          };
+        _ →
+          _fail x
+      }
+status: pass
+reason: Character literals in constructor patterns retain their checked types.

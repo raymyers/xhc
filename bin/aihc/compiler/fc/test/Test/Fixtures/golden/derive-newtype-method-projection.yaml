@@ -1,0 +1,97 @@
+expected: |-
+  scope 1 = "" Hidden
+  scope 2 = "aihc-prim" GHC.Types
+
+  import headers
+    constructors [2.cLifted, 2.cUnlifted] 2.tLevity :: sType;
+    2.sLiftedRep :: tRuntimeRep;
+    constructors [2.cVecRep, 2.cTupleRep, 2.cSumRep, 2.cBoxedRep, 2.cIntRep, 2.cInt8Rep, 2.cInt16Rep, 2.cInt32Rep, 2.cInt64Rep, 2.cWordRep, 2.cWord8Rep, 2.cWord16Rep, 2.cWord32Rep, 2.cWord64Rep, 2.cAddrRep, 2.cFloatRep, 2.cDoubleRep] 2.tRuntimeRep :: sType;
+    2.tTYPE :: ∀(rep : tRuntimeRep). sType;
+    2.sType :: sType;
+    2.cBoxedRep :: tLevity → tRuntimeRep;
+    2.cLifted :: tLevity
+
+  import synonyms
+    2.sLiftedRep = cBoxedRep cLifted;
+    2.sType = tTYPE sLiftedRep
+
+  pub type 1.t$Dict$Parent (a : sType) :: sType {
+    pub 1.c$Dict$Parent :: ∀(a : sType). t$Dict$Parent a
+  }
+
+  pub type 1.t$Dict$Methods (a : sType) :: sType {
+    pub 1.c$Dict$Methods :: ∀(a : sType). t$Dict$Parent a → (a → a) → (∀(b : sType). a → b → b) → t$Dict$Methods a
+  }
+
+  pub val 1.vpublic :: ∀(a : sType). t$Dict$Methods a → a → a
+    = Λ(a : sType). λ($dMethods : t$Dict$Methods a).
+      let! c$Dict$Methods (unused $dParent : t$Dict$Parent a) ($cpublic : a → a) (unused $cprivate : ∀(b : sType). a → b → b) =
+        $dMethods;
+      $cpublic
+
+  val 1.vprivate :: ∀(a : sType) (b : sType). t$Dict$Methods a → a → b → b
+    = Λ(a : sType) (b : sType). λ($dMethods : t$Dict$Methods a).
+      let! c$Dict$Methods (unused $dParent : t$Dict$Parent a) (unused $cpublic : a → a) ($cprivate : ∀(b{1} : sType). a → b{1} → b{1}) =
+        $dMethods;
+      $cprivate @b
+  scope 1 = "" Hidden
+  scope 2 = "" Test
+  scope 3 = "aihc-prim" GHC.Types
+
+  import headers
+    constructors [1.c$Dict$Methods] 1.t$Dict$Methods :: ∀(a : sType). sType;
+    constructors [1.c$Dict$Parent] 1.t$Dict$Parent :: ∀(a : sType). sType;
+    constructors [3.cLifted, 3.cUnlifted] 3.tLevity :: sType;
+    3.sLiftedRep :: tRuntimeRep;
+    constructors [3.cVecRep, 3.cTupleRep, 3.cSumRep, 3.cBoxedRep, 3.cIntRep, 3.cInt8Rep, 3.cInt16Rep, 3.cInt32Rep, 3.cInt64Rep, 3.cWordRep, 3.cWord8Rep, 3.cWord16Rep, 3.cWord32Rep, 3.cWord64Rep, 3.cAddrRep, 3.cFloatRep, 3.cDoubleRep] 3.tRuntimeRep :: sType;
+    3.tTYPE :: ∀(rep : tRuntimeRep). sType;
+    3.sType :: sType;
+    1.c$Dict$Methods :: ∀(a : sType). t$Dict$Parent a → (a → a) → (∀(b : sType). a → b → b) → t$Dict$Methods a;
+    1.c$Dict$Parent :: ∀(a : sType). t$Dict$Parent a;
+    3.cBoxedRep :: tLevity → tRuntimeRep;
+    3.cLifted :: tLevity
+
+  import synonyms
+    3.sLiftedRep = cBoxedRep cLifted;
+    3.sType = tTYPE sLiftedRep
+
+  pub type 2.tN (a : sType) :: sType {}
+
+  axiom 2.$ax$N (a : sType) : tN a ~R a
+
+  pub val 2.v$fParentNa :: ∀(a : sType). t$Dict$Parent (tN a)
+    = Λ(a : sType).
+      c$Dict$Parent @(tN a)
+
+  pub val 2.v$fMethodsNa :: ∀(a : sType). t$Dict$Methods a → t$Dict$Methods (tN a)
+    = Λ(a : sType). λ($dMethods : t$Dict$Methods a).
+      c$Dict$Methods @(tN a) (v$fParentNa @a) (v$fMethodsNa$cpublic @a $dMethods) (v$fMethodsNa$cprivate @a $dMethods)
+
+  val 2.v$fMethodsNa$cpublic :: ∀(a : sType). t$Dict$Methods a → tN a → tN a
+    = Λ(a : sType). λ($dMethods : t$Dict$Methods a).
+      (let! c$Dict$Methods (unused $dParent : t$Dict$Parent a) ($cpublic : a → a) (unused $cprivate : ∀(b : sType). a → b → b) =
+        $dMethods;
+      $cpublic) ▷ fun-co (sym (axiom-co $ax$N @a)) (sym (axiom-co $ax$N @a))
+
+  val 2.v$fMethodsNa$cprivate :: ∀(a : sType). t$Dict$Methods a → (∀(b : sType). tN a → b → b)
+    = Λ(a : sType). λ($dMethods : t$Dict$Methods a). Λ(b : sType).
+      ((let! c$Dict$Methods (unused $dParent : t$Dict$Parent a) (unused $cpublic : a → a) ($cprivate : ∀(b{1} : sType). a → b{1} → b{1}) =
+        $dMethods;
+      $cprivate) @b) ▷ fun-co (sym (axiom-co $ax$N @a)) (refl (b → b))
+extensions:
+- GeneralizedNewtypeDeriving
+modules:
+- |
+  module Hidden (Parent, Methods(public)) where
+  class Parent a
+  class Parent a => Methods a where
+    public :: a -> a
+    private :: a -> b -> b
+- |
+  {-# LANGUAGE GeneralizedNewtypeDeriving #-}
+  module Test where
+  import Hidden (Parent, Methods(public))
+  newtype N a = N a deriving Methods
+  instance Parent (N a)
+reason: project hidden and polymorphic methods from the representation dictionary
+status: pass

@@ -1,0 +1,31 @@
+extensions:
+  - DerivingStrategies
+  - StandaloneDeriving
+modules:
+  - |
+    {-# LANGUAGE DerivingStrategies, StandaloneDeriving #-}
+    module Test where
+
+    data Results = Results Bool Bool Bool Bool Bool
+
+    data Pair a = None | Pair a a
+      deriving stock Eq
+
+    newtype Wrapped a = Wrapped a
+      deriving stock Eq
+
+    data Solo a = Solo a
+    deriving stock instance Eq a => Eq (Solo a)
+
+    result :: Results
+    result =
+      Results
+        (Pair True False == Pair True False)
+        (Pair True False == Pair False True)
+        (None /= Pair True True)
+        (Wrapped True == Wrapped True)
+        (Solo False /= Solo True)
+expression: result
+output: Results True False True True True
+status: pass
+reason: executes generated equality, constructor mismatch, field mismatch, and inequality

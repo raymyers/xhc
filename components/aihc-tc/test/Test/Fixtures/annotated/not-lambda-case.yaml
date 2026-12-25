@@ -1,0 +1,23 @@
+annotated:
+- |-
+  module Test where
+  data Bool = True | False
+       │      │      └─ type: Bool
+       │      └─ type: Bool
+       └─ type: Type
+  not = \case True -> False
+  │     │     └─ type: Bool
+  │     └─ type: Bool → Bool
+  └─ type: Bool → Bool
+              False -> True
+              └─ type: Bool
+extensions:
+- LambdaCase
+modules:
+- |
+  module Test where
+  data Bool = True | False
+  not = \case True -> False
+              False -> True
+reason: ''
+status: pass

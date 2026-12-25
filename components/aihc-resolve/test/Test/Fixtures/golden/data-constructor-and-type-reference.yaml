@@ -1,0 +1,22 @@
+---
+extensions: []
+modules:
+- |
+  module Main where
+  data A = B
+  fn :: A
+  fn = B
+annotated:
+- |
+  module Main where
+  data A = B
+       │   └─ v Main
+       └─ t Main
+  fn :: A
+  │     └─ t Main
+  └─ v Main
+  fn = B
+  │    └─ v Main
+  └─ v Main
+status: pass
+reason: ''

@@ -1,0 +1,12 @@
+expression: |
+  [x | x <- xs, x]
+extensions: []
+modules:
+- |
+  module Test where
+  import GHC.Types (Bool(..))
+
+  xs = [False, True, False, True]
+output: ': True (: True [])'
+reason: evaluates a list comprehension boolean guard as element filtering
+status: pass

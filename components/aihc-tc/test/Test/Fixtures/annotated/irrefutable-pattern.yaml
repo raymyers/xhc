@@ -1,0 +1,13 @@
+annotated:
+- |-
+  module Test where
+  f ~x = x
+  │  └─ type: a
+  └─ type: ∀ a. a → a
+extensions: []
+modules:
+- |
+  module Test where
+  f ~x = x
+reason: ''
+status: pass

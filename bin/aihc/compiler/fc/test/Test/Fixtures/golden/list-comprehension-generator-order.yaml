@@ -1,0 +1,53 @@
+extensions: []
+modules:
+  - |
+    module Test where
+    select first second = [(x, y) | x <- first, y <- second]
+expected: |-
+  scope 1 = "" Test
+  scope 2 = "aihc-prim" GHC.Tuple
+  scope 3 = "aihc-prim" GHC.Types
+
+  import headers
+    constructors [3.cLifted, 3.cUnlifted] 3.tLevity :: sType;
+    3.sLiftedRep :: tRuntimeRep;
+    constructors [3.cVecRep, 3.cTupleRep, 3.cSumRep, 3.cBoxedRep, 3.cIntRep, 3.cInt8Rep, 3.cInt16Rep, 3.cInt32Rep, 3.cInt64Rep, 3.cWordRep, 3.cWord8Rep, 3.cWord16Rep, 3.cWord32Rep, 3.cWord64Rep, 3.cAddrRep, 3.cFloatRep, 3.cDoubleRep] 3.tRuntimeRep :: sType;
+    3.tTYPE :: ∀(rep : tRuntimeRep). sType;
+    constructors [2.c(,)] 2.tTuple2 :: ∀(a1 : sType) (a2 : sType). sType;
+    3.sType :: sType;
+    constructors [3.c[], 3.c:] 3.t[] :: ∀(a : sType). sType;
+    2.c(,) :: ∀(a1 : sType) (a2 : sType). a1 → a2 → tTuple2 a1 a2;
+    3.c: :: ∀(a : sType). a → t[] a → t[] a;
+    3.cBoxedRep :: tLevity → tRuntimeRep;
+    3.cLifted :: tLevity;
+    3.c[] :: ∀(a : sType). t[] a
+
+  import synonyms
+    3.sLiftedRep = cBoxedRep cLifted;
+    3.sType = tTYPE sLiftedRep
+
+  pub val 1.vselect :: ∀(a : sType) (b : sType). t[] a → t[] b → t[] (tTuple2 a b)
+    = Λ(a : sType) (b : sType). λ(x : t[] a) (y : t[] b).
+      rec {
+        _list_comp : t[] a → t[] (tTuple2 a b) =
+          λ(_list_comp_list : t[] a).
+            case _list_comp_list of {
+              c[] →
+                c[] @(tTuple2 a b);
+              c: (x{1} : a) (_list_comp_tail : t[] a) →
+                rec {
+                  _list_comp{1} : t[] b → t[] (tTuple2 a b) =
+                    λ(_list_comp_list{1} : t[] b).
+                      case _list_comp_list{1} of {
+                        c[] →
+                          _list_comp _list_comp_tail;
+                        c: (y{1} : b) (_list_comp_tail{1} : t[] b) →
+                          c: @(tTuple2 a b) (c(,) @a @b x{1} y{1}) (_list_comp{1} _list_comp_tail{1})
+                      }
+                } in
+                _list_comp{1} y
+            }
+      } in
+      _list_comp x
+status: pass
+reason: ''

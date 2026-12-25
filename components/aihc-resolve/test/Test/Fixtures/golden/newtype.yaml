@@ -1,0 +1,24 @@
+annotated:
+- |-
+  module Main where
+  newtype Age = MkAge Int
+          │     │     └─ t Error unbound
+          │     └─ v Main
+          └─ t Main
+  getAge :: Age -> Int
+  └─ v Main │      └─ t Error unbound
+            └─ t Main
+  getAge (MkAge a) = a
+  │       │     │    └─ v 0
+  │       │     └─ v 0
+  │       └─ v Main
+  └─ v Main
+extensions: []
+modules:
+- |
+  module Main where
+  newtype Age = MkAge Int
+  getAge :: Age -> Int
+  getAge (MkAge a) = a
+reason: ''
+status: pass

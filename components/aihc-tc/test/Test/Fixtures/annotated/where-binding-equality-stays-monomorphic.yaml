@@ -1,0 +1,61 @@
+extensions:
+- TypeFamilies
+modules:
+- |
+  module Test where
+  data N = N
+  data Ref s = Ref
+  data M s a = M
+  class Mon m where
+    type St m
+    pureM :: a -> m a
+  instance Mon (M s) where
+    type St (M s) = s
+    pureM _ = M
+  writeRef :: Mon m => Ref (St m) -> m N
+  writeRef _ = pureM N
+  test :: Ref s -> M s N
+  test r = go N
+    where
+      go n = writeRef r
+status: pass
+reason: A where binding that uses an outer variable checks without an escape. The binding abstracts over the part St b ~ s of its equality Ref (St b) ~ Ref s, as GHC does without MonoLocalBinds.
+annotated:
+- |-
+  module Test where
+  data N = N
+       │   └─ type: N
+       └─ type: Type
+  data Ref s = Ref
+       │       └─ type: ∀ s. Ref s
+       └─ type: Type → Type
+  data M s a = M
+       │       └─ type: ∀ s a. M s a
+       └─ type: Type → Type → Type
+  class Mon m where
+  └─ class methods: pureM ∷ ∀ m a. (Mon m) ⇒ a → m a
+    type St m
+         └─ type: (Type → Type) → Type
+    pureM :: a -> m a
+  instance Mon (M s) where
+  └─ $fMonMs ∷ ∀ s. () ⇒ Mon (M s) [associated types: St (M s) = s]
+    type St (M s) = s
+    pureM _ = M
+    │     │   └─ type: M s a; type-args: s, a
+    │     └─ type: a
+    └─ pureM ∷ ∀ a. a → M s a
+  writeRef :: Mon m => Ref (St m) -> m N
+  writeRef _ = pureM N
+  │        │   └─ type: N → m N; type-args: m, N; evidence: given Mon m
+  │        └─ type: Ref (St m)
+  └─ type: ∀ m. (Mon m) ⇒ Ref (St m) → m N
+  test :: Ref s -> M s N
+  test r = go N
+  │    │   └─ type: N → M s N; type-args: N, M s; evidence: refl s, $fMonMs @s
+  │    └─ type: Ref s
+  └─ type: ∀ s. Ref s → M s N
+    where
+      go n = writeRef r
+      │  │   └─ type: Ref (St b) → b N; type-args: b; evidence: given Mon b
+      │  └─ type: a
+      └─ type: ∀ a b. ((St b) ~ s, Mon b) ⇒ a → b N

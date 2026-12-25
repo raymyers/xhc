@@ -1,0 +1,21 @@
+scope 1 = "" Test
+scope 2 = "dependency" Dependency
+
+import headers
+  2.tExternal :: tExternal;
+  2.vexternal :: tExternal
+
+import synonyms
+  2.sAlias = tExternal
+
+import axioms
+  2.$ax$External : tExternal ~R tExternal
+
+import type-binders
+  a :: tExternal
+
+import value-binders
+  x :: tExternal
+
+val 1.vuse :: tExternal
+  = vexternal

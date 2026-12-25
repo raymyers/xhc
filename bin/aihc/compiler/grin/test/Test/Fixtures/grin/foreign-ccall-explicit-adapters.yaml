@@ -1,0 +1,35 @@
+extensions:
+- ForeignFunctionInterface
+- MagicHash
+- UnboxedTuples
+source: |
+  module Test where
+  import GHC.Prim (Int#, RealWorld, State#)
+  data Int = I# Int#
+  newtype IO a = IO (State# RealWorld -> (# State# RealWorld, a #))
+  foreign import ccall unsafe "identity_int" identityInt :: Int -> IO Int
+
+  run :: Int -> IO Int
+  run x = identityInt x
+expected: |-
+  scope 1 = "" Test
+
+  pub constructor 1.I# [IntRep]
+
+  foreign 1.identityInt = unsafe "identity_int" :: (int) -> int ! real-world
+
+  pub global 1.run = (P1.$run$p$p/1)
+
+  1.$run_identityInt_foreign (foreign_argument_0 :: BoxedRep Lifted) -> TupleRep [TupleRep [],BoxedRep Lifted] =
+    foreign_box :: BoxedRep Lifted <-
+      eval @(BoxedRep Lifted) (foreign_argument_0 :: BoxedRep Lifted)
+    case (foreign_box :: BoxedRep Lifted) as foreign_box_case :: BoxedRep Lifted of
+      data 1.I# (foreign_field :: IntRep) ->
+        foreign_result :: IntRep <-
+          foreign-call 1.identityInt = unsafe "identity_int" :: (int) -> int ! real-world with (foreign_field :: IntRep)
+        store (C1.I# (foreign_result :: IntRep))
+
+  pub 1.$run$p$p (x :: BoxedRep Lifted) -> BoxedRep Lifted =
+    store (P1.$run_identityInt_foreign/[[]] (x :: BoxedRep Lifted))
+reason: uses only the adapters named by the System FC foreign call
+status: pass

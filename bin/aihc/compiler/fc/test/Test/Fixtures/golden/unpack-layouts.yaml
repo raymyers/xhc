@@ -1,0 +1,141 @@
+---
+extensions: []
+modules:
+- |
+  module Test where
+
+  import GHC.Types (Int)
+
+  data Pair = Pair Int Int
+  data Packed = Packed {-# UNPACK #-} !Int {-# UNPACK #-} !Int
+  data Outer = Outer {-# UNPACK #-} !Packed
+  data LazyPair = LazyPair {-# UNPACK #-} !Pair
+  data Kept = Kept {-# NOUNPACK #-} !Int
+  data Fun = Fun {-# UNPACK #-} !(Int -> Int)
+  data Sum = A | B
+  data SumBox = SumBox {-# UNPACK #-} !Sum
+  data LazyBox = LazyBox {-# UNPACK #-} ~Int
+  newtype N = N Int
+  data Through = Through {-# UNPACK #-} !N
+
+  build :: Packed -> Pair -> Int -> (Int -> Int) -> Sum -> Int -> N -> (Outer, LazyPair, Kept, Fun, SumBox, LazyBox, Through)
+  build packed pair kept function sumValue lazyValue newtypeValue =
+    ( Outer packed
+    , LazyPair pair
+    , Kept kept
+    , Fun function
+    , SumBox sumValue
+    , LazyBox lazyValue
+    , Through newtypeValue
+    )
+expected: |-
+  scope 1 = "" Test
+  scope 2 = "aihc-prim" GHC.Prim
+  scope 3 = "aihc-prim" GHC.Tuple
+  scope 4 = "aihc-prim" GHC.Types
+
+  import headers
+    constructors [4.cI#] 4.tInt :: sType;
+    2.tInt# :: tTYPE cIntRep;
+    constructors [4.cLifted, 4.cUnlifted] 4.tLevity :: sType;
+    4.sLiftedRep :: tRuntimeRep;
+    constructors [4.cVecRep, 4.cTupleRep, 4.cSumRep, 4.cBoxedRep, 4.cIntRep, 4.cInt8Rep, 4.cInt16Rep, 4.cInt32Rep, 4.cInt64Rep, 4.cWordRep, 4.cWord8Rep, 4.cWord16Rep, 4.cWord32Rep, 4.cWord64Rep, 4.cAddrRep, 4.cFloatRep, 4.cDoubleRep] 4.tRuntimeRep :: sType;
+    4.tTYPE :: ∀(rep : tRuntimeRep). sType;
+    constructors [3.c(,,,,,,)] 3.tTuple7 :: ∀(a1 : sType) (a2 : sType) (a3 : sType) (a4 : sType) (a5 : sType) (a6 : sType) (a7 : sType). sType;
+    4.sType :: sType;
+    3.c(,,,,,,) :: ∀(a1 : sType) (a2 : sType) (a3 : sType) (a4 : sType) (a5 : sType) (a6 : sType) (a7 : sType). a1 → a2 → a3 → a4 → a5 → a6 → a7 → tTuple7 a1 a2 a3 a4 a5 a6 a7;
+    4.cBoxedRep :: tLevity → tRuntimeRep;
+    4.cI# :: FUN @cIntRep @sLiftedRep tInt# tInt;
+    4.cIntRep :: tRuntimeRep;
+    4.cLifted :: tLevity
+
+  import synonyms
+    4.sLiftedRep = cBoxedRep cLifted;
+    4.sType = tTYPE sLiftedRep
+
+  pub type 1.tPair :: sType {
+    pub 1.cPair :: tInt → tInt → tPair
+  }
+
+  pub type 1.tPacked :: sType {
+    pub 1.cPacked :: FUN @cIntRep @sLiftedRep tInt# (FUN @cIntRep @sLiftedRep tInt# tPacked)
+  }
+
+  pub type 1.tOuter :: sType {
+    pub 1.cOuter :: FUN @cIntRep @sLiftedRep tInt# (FUN @cIntRep @sLiftedRep tInt# tOuter)
+  }
+
+  pub type 1.tLazyPair :: sType {
+    pub 1.cLazyPair :: tInt → tInt → tLazyPair
+  }
+
+  pub type 1.tKept :: sType {
+    pub strict [0] 1.cKept :: tInt → tKept
+  }
+
+  pub type 1.tFun :: sType {
+    pub strict [0] 1.cFun :: (tInt → tInt) → tFun
+  }
+
+  pub type 1.tSum :: sType {
+    pub 1.cA :: tSum;
+    pub 1.cB :: tSum
+  }
+
+  pub type 1.tSumBox :: sType {
+    pub strict [0] 1.cSumBox :: tSum → tSumBox
+  }
+
+  pub type 1.tLazyBox :: sType {
+    pub 1.cLazyBox :: tInt → tLazyBox
+  }
+
+  pub type 1.tN :: sType {}
+
+  axiom 1.$ax$N : tN ~R tInt
+
+  pub type 1.tThrough :: sType {
+    pub 1.cThrough :: FUN @cIntRep @sLiftedRep tInt# tThrough
+  }
+
+  pub val 1.v$WFun :: (tInt → tInt) → tFun
+    = λ(_strict_field : tInt → tInt).
+      let! _ = _strict_field;
+      cFun _strict_field
+
+  pub val 1.v$WKept :: tInt → tKept
+    = λ(_strict_field : tInt).
+      let! _ = _strict_field;
+      cKept _strict_field
+
+  pub val 1.v$WLazyPair :: tPair → tLazyPair
+    = λ(_strict_field : tPair).
+      let! cPair (_unpack_leaf0 : tInt) (_unpack_leaf1 : tInt) = _strict_field;
+      cLazyPair _unpack_leaf0 _unpack_leaf1
+
+  pub val 1.v$WOuter :: tPacked → tOuter
+    = λ(_strict_field : tPacked).
+      let! cPacked (_unpack_leaf0 : tInt#) (_unpack_leaf1 : tInt#) = _strict_field;
+      cOuter _unpack_leaf0 _unpack_leaf1
+
+  pub val 1.v$WPacked :: tInt → tInt → tPacked
+    = λ(_strict_field : tInt) (_strict_field{1} : tInt).
+      let! cI# (_unpack_leaf0 : tInt#) = _strict_field;
+      let! cI# (_unpack_leaf1 : tInt#) = _strict_field{1};
+      cPacked _unpack_leaf0 _unpack_leaf1
+
+  pub val 1.v$WSumBox :: tSum → tSumBox
+    = λ(_strict_field : tSum).
+      let! _ = _strict_field;
+      cSumBox _strict_field
+
+  pub val 1.v$WThrough :: tN → tThrough
+    = λ(_strict_field : tN).
+      let! cI# (_unpack_leaf0 : tInt#) = _strict_field ▷ axiom-co $ax$N;
+      cThrough _unpack_leaf0
+
+  pub val 1.vbuild :: tPacked → tPair → tInt → (tInt → tInt) → tSum → tInt → tN → tTuple7 tOuter tLazyPair tKept tFun tSumBox tLazyBox tThrough
+    = λ(x : tPacked) (y : tPair) (z : tInt) (x1 : tInt → tInt) (x2 : tSum) (x3 : tInt) (x4 : tN).
+      c(,,,,,,) @tOuter @tLazyPair @tKept @tFun @tSumBox @tLazyBox @tThrough (v$WOuter x) (v$WLazyPair y) (v$WKept z) (v$WFun x1) (v$WSumBox x2) (cLazyBox x3) (v$WThrough x4)
+status: pass
+reason: UNPACK flattens one product, keeps a sum and a function as one strict field, ignores a lazy field, and looks through a newtype.

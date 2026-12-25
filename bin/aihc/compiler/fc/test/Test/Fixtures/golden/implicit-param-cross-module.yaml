@@ -1,0 +1,74 @@
+---
+extensions:
+- ImplicitParams
+- MagicHash
+- KindSignatures
+- ExplicitForAll
+modules:
+- |
+  module Failure where
+  import GHC.Prim (raise#)
+  import GHC.Types (RuntimeRep, TYPE)
+  data Message = Message
+
+  failure :: forall (r :: RuntimeRep) (a :: TYPE r). (?message :: Message) => a
+  failure = raise# ?message
+- |
+  module Test where
+  import Failure (Message (..), failure)
+
+  use :: b -> b
+  use _ = let ?message = Message in failure
+expected: |-
+  scope 1 = "" Failure
+  scope 2 = "aihc-prim" GHC.Prim
+  scope 3 = "aihc-prim" GHC.Types
+
+  import prims
+    raise# = 2.vraise# :: ∀(a : tRuntimeRep) (b : sType) (c : tTYPE a). FUN @sLiftedRep @a b c
+
+  import headers
+    constructors [3.cLifted, 3.cUnlifted] 3.tLevity :: sType;
+    3.sLiftedRep :: tRuntimeRep;
+    constructors [3.cVecRep, 3.cTupleRep, 3.cSumRep, 3.cBoxedRep, 3.cIntRep, 3.cInt8Rep, 3.cInt16Rep, 3.cInt32Rep, 3.cInt64Rep, 3.cWordRep, 3.cWord8Rep, 3.cWord16Rep, 3.cWord32Rep, 3.cWord64Rep, 3.cAddrRep, 3.cFloatRep, 3.cDoubleRep] 3.tRuntimeRep :: sType;
+    3.tTYPE :: ∀(rep : tRuntimeRep). sType;
+    3.sType :: sType;
+    3.cBoxedRep :: tLevity → tRuntimeRep;
+    3.cLifted :: tLevity
+
+  import synonyms
+    3.sLiftedRep = cBoxedRep cLifted;
+    3.sType = tTYPE sLiftedRep
+
+  pub type 1.tMessage :: sType {
+    pub 1.cMessage :: tMessage
+  }
+
+  pub val 1.vfailure :: ∀(r : tRuntimeRep) (a : tTYPE r). FUN @sLiftedRep @r tMessage a
+    = Λ(r : tRuntimeRep) (a : tTYPE r). λ($d : tMessage).
+      prim raise# @r @tMessage @a $d
+  scope 1 = "" Failure
+  scope 2 = "" Test
+  scope 3 = "aihc-prim" GHC.Types
+
+  import headers
+    constructors [3.cLifted, 3.cUnlifted] 3.tLevity :: sType;
+    3.sLiftedRep :: tRuntimeRep;
+    constructors [1.cMessage] 1.tMessage :: sType;
+    constructors [3.cVecRep, 3.cTupleRep, 3.cSumRep, 3.cBoxedRep, 3.cIntRep, 3.cInt8Rep, 3.cInt16Rep, 3.cInt32Rep, 3.cInt64Rep, 3.cWordRep, 3.cWord8Rep, 3.cWord16Rep, 3.cWord32Rep, 3.cWord64Rep, 3.cAddrRep, 3.cFloatRep, 3.cDoubleRep] 3.tRuntimeRep :: sType;
+    3.tTYPE :: ∀(rep : tRuntimeRep). sType;
+    3.sType :: sType;
+    3.cBoxedRep :: tLevity → tRuntimeRep;
+    3.cLifted :: tLevity;
+    1.cMessage :: tMessage;
+    1.vfailure :: ∀(r : tRuntimeRep) (a : tTYPE r). FUN @sLiftedRep @r tMessage a
+
+  import synonyms
+    3.sLiftedRep = cBoxedRep cLifted;
+    3.sType = tTYPE sLiftedRep
+
+  pub val 2.vuse :: ∀(b : sType). b → b
+    = Λ(b : sType). λ(unused x : b).
+      vfailure @sLiftedRep @b cMessage
+status: pass
+reason: an imported representation-polymorphic function with an implicit parameter keeps the body representation on its evidence arrow

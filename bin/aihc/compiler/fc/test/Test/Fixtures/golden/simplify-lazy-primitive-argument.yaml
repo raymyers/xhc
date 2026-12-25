@@ -1,0 +1,69 @@
+---
+extensions:
+- MagicHash
+modules:
+- |
+  module Test where
+
+  import GHC.Prim ((+#))
+  import GHC.Types (Int (..))
+
+  data Box = Box Int
+
+  data Twice = Twice Int Int
+
+  bump :: Int -> Box
+  bump (I# x) = Box (I# (x +# 1#))
+
+  share :: Int -> Twice
+  share (I# x) = let y = I# (x +# 2#) in Twice y y
+passes:
+- simplify
+expected: |-
+  scope 1 = "" Test
+  scope 2 = "aihc-prim" GHC.Prim
+  scope 3 = "aihc-prim" GHC.Types
+
+  import prims
+    +# = 2.v+# :: FUN @cIntRep @sLiftedRep tInt# (FUN @cIntRep @cIntRep tInt# tInt#)
+
+  import headers
+    constructors [3.cI#] 3.tInt :: sType;
+    2.tInt# :: tTYPE cIntRep;
+    constructors [3.cLifted, 3.cUnlifted] 3.tLevity :: sType;
+    3.sLiftedRep :: tRuntimeRep;
+    constructors [3.cVecRep, 3.cTupleRep, 3.cSumRep, 3.cBoxedRep, 3.cIntRep, 3.cInt8Rep, 3.cInt16Rep, 3.cInt32Rep, 3.cInt64Rep, 3.cWordRep, 3.cWord8Rep, 3.cWord16Rep, 3.cWord32Rep, 3.cWord64Rep, 3.cAddrRep, 3.cFloatRep, 3.cDoubleRep] 3.tRuntimeRep :: sType;
+    3.tTYPE :: ∀(rep : tRuntimeRep). sType;
+    3.sType :: sType;
+    3.cBoxedRep :: tLevity → tRuntimeRep;
+    3.cI# :: FUN @cIntRep @sLiftedRep tInt# tInt;
+    3.cIntRep :: tRuntimeRep;
+    3.cLifted :: tLevity
+
+  import synonyms
+    3.sLiftedRep = cBoxedRep cLifted;
+    3.sType = tTYPE sLiftedRep
+
+  pub type 1.tBox :: sType {
+    pub 1.cBox :: tInt → tBox
+  }
+
+  pub type 1.tTwice :: sType {
+    pub 1.cTwice :: tInt → tInt → tTwice
+  }
+
+  pub val 1.vbump :: tInt → tBox
+    = λ(x : tInt).
+      let! cI# (x{1} : tInt#) = x;
+      cBox (cI# (prim +# x{1} lit (1#cIntRep) :: tInt#))
+
+  pub val 1.vshare :: tInt → tTwice
+    = λ(x : tInt).
+      let! cI# (x{1} : tInt#) = x;
+      let argument : tInt# =
+        prim +# x{1} lit (2#cIntRep) :: tInt#;
+      let y : tInt =
+        cI# argument;
+      cTwice y y
+status: pass
+reason: A safe primitive call stays in the lazy constructor application. The GRIN lowering runs it when it builds the constructor, so it stores the value and makes no thunk.

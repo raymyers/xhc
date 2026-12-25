@@ -1,0 +1,23 @@
+expected: |-
+  scope 1 = "" Test
+
+  pub constructor 1.Address [AddrRep]
+
+  primitive nullAddr# :: AddrRep/0
+
+  pub global 1.value = (F1.$value_thunk)
+
+  1.$value_thunk -> BoxedRep Lifted =
+    argument :: AddrRep <-
+      primitive-call @AddrRep nullAddr#
+    store (C1.Address (argument :: AddrRep))
+extensions:
+- MagicHash
+reason: evaluates an imported nullary primitive through its global binding
+source: |
+  module Test where
+  import GHC.Prim
+  data Address = Address Addr#
+  value :: Address
+  value = Address nullAddr#
+status: pass

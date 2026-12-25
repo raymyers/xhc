@@ -1,0 +1,18 @@
+annotated:
+- |-
+  module Test where
+  pairs xs ys = [ (x, y) | x <- xs, y <- ys ]
+  │     │  │    │ │        │        └─ type: b
+  │     │  │    │ │        └─ type: a
+  │     │  │    │ └─ type: (a, b); type-args: a, b
+  │     │  │    └─ type: [(a, b)]; type-args: (a, b)
+  │     │  └─ type: [b]
+  │     └─ type: [a]
+  └─ type: ∀ a b. [a] → [b] → [(a, b)]
+extensions: []
+modules:
+- |
+  module Test where
+  pairs xs ys = [ (x, y) | x <- xs, y <- ys ]
+reason: later generators can see earlier generator bindings and produce tuple elements
+status: pass

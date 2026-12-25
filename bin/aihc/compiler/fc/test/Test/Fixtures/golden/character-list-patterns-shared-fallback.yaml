@@ -1,0 +1,142 @@
+---
+extensions: []
+modules:
+  - |
+    module Test where
+
+    import GHC.Types (Char)
+
+    data Colour = Red | Green | Unknown [Char]
+
+    readColour :: [Char] -> Colour
+    readColour ['r', 'e', 'd'] = Red
+    readColour ['g', 'r', 'e', 'e', 'n'] = Green
+    readColour name = Unknown name
+expected: |-
+  scope 1 = "" Test
+  scope 2 = "aihc-prim" GHC.Prim
+  scope 3 = "aihc-prim" GHC.Types
+
+  import headers
+    constructors [3.cC#] 3.tChar :: sType;
+    2.tChar# :: tTYPE cWordRep;
+    constructors [3.cLifted, 3.cUnlifted] 3.tLevity :: sType;
+    3.sLiftedRep :: tRuntimeRep;
+    constructors [3.cVecRep, 3.cTupleRep, 3.cSumRep, 3.cBoxedRep, 3.cIntRep, 3.cInt8Rep, 3.cInt16Rep, 3.cInt32Rep, 3.cInt64Rep, 3.cWordRep, 3.cWord8Rep, 3.cWord16Rep, 3.cWord32Rep, 3.cWord64Rep, 3.cAddrRep, 3.cFloatRep, 3.cDoubleRep] 3.tRuntimeRep :: sType;
+    3.tTYPE :: ∀(rep : tRuntimeRep). sType;
+    3.sType :: sType;
+    constructors [3.c[], 3.c:] 3.t[] :: ∀(a : sType). sType;
+    3.c: :: ∀(a : sType). a → t[] a → t[] a;
+    3.cBoxedRep :: tLevity → tRuntimeRep;
+    3.cC# :: FUN @cWordRep @sLiftedRep tChar# tChar;
+    3.cLifted :: tLevity;
+    3.cWordRep :: tRuntimeRep;
+    3.c[] :: ∀(a : sType). t[] a
+
+  import synonyms
+    3.sLiftedRep = cBoxedRep cLifted;
+    3.sType = tTYPE sLiftedRep
+
+  pub type 1.tColour :: sType {
+    pub 1.cRed :: tColour;
+    pub 1.cGreen :: tColour;
+    pub 1.cUnknown :: t[] tChar → tColour
+  }
+
+  pub val 1.vreadColour :: t[] tChar → tColour
+    = λ(x : t[] tChar).
+      let _fail : t[] tChar → tColour =
+        λ(x{1} : t[] tChar).
+          cUnknown x{1};
+      case x of {
+        c: (_pat : tChar) (_pat{1} : t[] tChar) →
+          let! cC# (_pat{2} : tChar#) = _pat;
+          case _pat{2} of {
+            'r'#cWordRep →
+              case _pat{1} of {
+                c: (_pat{3} : tChar) (_pat{4} : t[] tChar) →
+                  let! cC# (_pat{5} : tChar#) = _pat{3};
+                  case _pat{5} of {
+                    'e'#cWordRep →
+                      case _pat{4} of {
+                        c: (_pat{6} : tChar) (_pat{7} : t[] tChar) →
+                          let! cC# (_pat{8} : tChar#) = _pat{6};
+                          case _pat{8} of {
+                            'd'#cWordRep →
+                              case _pat{7} of {
+                                c[] →
+                                  cRed;
+                                _ →
+                                  _fail x
+                              };
+                            _ →
+                              _fail x
+                          };
+                        _ →
+                          _fail x
+                      };
+                    _ →
+                      _fail x
+                  };
+                _ →
+                  _fail x
+              };
+            'g'#cWordRep →
+              case _pat{1} of {
+                c: (_pat{3} : tChar) (_pat{4} : t[] tChar) →
+                  let! cC# (_pat{5} : tChar#) = _pat{3};
+                  case _pat{5} of {
+                    'r'#cWordRep →
+                      case _pat{4} of {
+                        c: (_pat{6} : tChar) (_pat{7} : t[] tChar) →
+                          let! cC# (_pat{8} : tChar#) = _pat{6};
+                          case _pat{8} of {
+                            'e'#cWordRep →
+                              case _pat{7} of {
+                                c: (_pat{9} : tChar) (_pat{10} : t[] tChar) →
+                                  let! cC# (_pat{11} : tChar#) = _pat{9};
+                                  case _pat{11} of {
+                                    'e'#cWordRep →
+                                      case _pat{10} of {
+                                        c: (_pat{12} : tChar) (_pat{13} : t[] tChar) →
+                                          let! cC# (_pat{14} : tChar#) = _pat{12};
+                                          case _pat{14} of {
+                                            'n'#cWordRep →
+                                              case _pat{13} of {
+                                                c[] →
+                                                  cGreen;
+                                                _ →
+                                                  _fail x
+                                              };
+                                            _ →
+                                              _fail x
+                                          };
+                                        _ →
+                                          _fail x
+                                      };
+                                    _ →
+                                      _fail x
+                                  };
+                                _ →
+                                  _fail x
+                              };
+                            _ →
+                              _fail x
+                          };
+                        _ →
+                          _fail x
+                      };
+                    _ →
+                      _fail x
+                  };
+                _ →
+                  _fail x
+              };
+            _ →
+              _fail x
+          };
+        _ →
+          _fail x
+      }
+status: pass
+reason: The final variable equation after character list equations is compiled once, bound as the shared failure, and each default alternative calls it. The failure is a join point of the match argument and not a lazy let, so a call of 'readColour' allocates no thunk for it.

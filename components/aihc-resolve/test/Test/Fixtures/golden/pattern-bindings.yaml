@@ -1,0 +1,30 @@
+annotated:
+- |-
+  module Main where
+  (f . g) x = f (g x)
+   │ │ │  │   │  │ └─ v 2
+   │ │ │  │   │  └─ v 1
+   │ │ │  │   └─ v 0
+   │ │ │  └─ v 2
+   │ │ └─ v 1
+   │ └─ v Main
+   └─ v 0
+  (.*) = (.) . (.)
+   │      │  │  └─ v Main
+   │      │  └─ v Main
+   │      └─ v Main
+   └─ v Main
+  (.**) = (.) . (.*)
+   │       │  │  └─ v Main
+   │       │  └─ v Main
+   │       └─ v Main
+   └─ v Main
+extensions: []
+modules:
+- |
+  module Main where
+  (f . g) x = f (g x)
+  (.*) = (.) . (.)
+  (.**) = (.) . (.*)
+reason: ''
+status: pass

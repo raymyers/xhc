@@ -1,0 +1,18 @@
+expected: |-
+  scope 1 = "" Test
+
+  pub constructor 1.Narrow [Int8Rep, Word16Rep]
+
+  pub global 1.value = (C1.Narrow (123 :: Int8Rep) (456 :: Word16Rep))
+extensions:
+- MagicHash
+- ExtendedLiterals
+reason: initializes a static constructor directly while preserving distinct narrow
+  signed and unsigned runtime representations
+source: |
+  module Test where
+  import GHC.Prim
+  data Narrow = Narrow Int8# Word16#
+  value :: Narrow
+  value = Narrow 123#Int8 456#Word16
+status: pass

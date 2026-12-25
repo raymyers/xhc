@@ -1,0 +1,18 @@
+extensions: []
+modules:
+  - |
+    module Test where
+    import Prelude hiding (Bool, True, seq)
+
+    data Bool = False | True
+    data Unit = Unit
+
+    foreign import prim seq :: a -> b -> b
+
+    result :: Bool
+    result = seq Unit True
+output: ""
+expression: result
+error: 'typecheck error: Test: foreign primitive seq is only accepted at the configured identity GHC.Prim.seq'
+status: fail
+reason: TC accepts primitive seq only in the configured GHC.Prim module

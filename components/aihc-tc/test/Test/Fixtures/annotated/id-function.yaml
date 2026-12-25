@@ -1,0 +1,13 @@
+annotated:
+- |-
+  module Test where
+  id x = x
+  │  └─ type: a
+  └─ type: ∀ a. a → a
+extensions: []
+modules:
+- |
+  module Test where
+  id x = x
+reason: ''
+status: pass

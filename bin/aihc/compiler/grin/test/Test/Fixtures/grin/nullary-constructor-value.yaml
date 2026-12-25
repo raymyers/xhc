@@ -1,0 +1,45 @@
+extensions: []
+source: |
+  module Test where
+  data Bool = False | True
+  data Box = Box Bool
+  not :: Bool -> Bool
+  not x = case x of
+    False -> True
+    True -> False
+  box :: Bool -> Box
+  box x = case x of
+    False -> Box True
+    True -> Box False
+expected: |-
+  scope 1 = "" Test
+
+  pub constructor 1.False []
+
+  pub constructor 1.True%1 []
+
+  pub constructor 1.Box [BoxedRep Lifted]
+
+  pub global 1.not = (P1.$not$p$p/1)
+
+  pub global 1.box = (P1.$box$p$p/1)
+
+  pub 1.$not$p$p (x :: BoxedRep Lifted) -> BoxedRep Lifted =
+    case_value :: BoxedRep Lifted <-
+      eval @(BoxedRep Lifted) (x :: BoxedRep Lifted)
+    case (case_value :: BoxedRep Lifted) as case_value%1 :: BoxedRep Lifted of
+      data 1.False ->
+        constant global-ref 1.True
+      data 1.True%1 ->
+        constant global-ref 1.False
+
+  pub 1.$box$p$p (x :: BoxedRep Lifted) -> BoxedRep Lifted =
+    case_value :: BoxedRep Lifted <-
+      eval @(BoxedRep Lifted) (x :: BoxedRep Lifted)
+    case (case_value :: BoxedRep Lifted) as case_value%1 :: BoxedRep Lifted of
+      data 1.False ->
+        store (C1.Box global-ref 1.True)
+      data 1.True%1 ->
+        store (C1.Box global-ref 1.False)
+status: pass
+reason: refers to the static node of a nullary constructor without an eval

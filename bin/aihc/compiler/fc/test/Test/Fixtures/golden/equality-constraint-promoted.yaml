@@ -1,0 +1,17 @@
+extensions:
+- GADTs
+- TypeOperators
+- DataKinds
+- KindSignatures
+- PolyKinds
+modules:
+- |
+  {-# LANGUAGE PolyKinds #-}
+  module Test where
+  data Flag = Off | On
+  data Proxy a = Proxy
+  cast :: (a ~ 'On) => Proxy a -> Flag
+  cast _ = On
+  result = cast (Proxy :: Proxy 'On)
+status: pass
+reason: Equality can relate promoted data constructors.
