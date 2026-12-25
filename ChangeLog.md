@@ -1,5 +1,11 @@
 # Revision history for xhc
 
+## 0.3.0.0 -- 2026-12-25
+
+* Add Two-Level Cubical Type Theory (`-XCubicalTypes`) via `xhc-cubical`, `xhc-syntax` `0.3.0.0`, `xhc-parser` `0.3.0.0` (with post-arrow matchability multiplicity `->%m`), and `xhc-grin` `0.3.0.0`.
+* Enforce strict 2LTT cubical erasure (`eraseCubicalFc`) before GRIN lowering and `checkFcNoCubical` in `Aihc.Grin.Lower`.
+* Add `checks.x86_64-linux.xhc-cubical-smoke` verifying `CubicalTypes`, computing `funext`, `ua` transport, HIT set-quotients, and zero cubical ops in GRIN.
+
 ## 0.2.0.0 -- 2026-12-25
 
 * Factor compiler internals into modular `xhc-*` libraries (`xhc-parser`, `xhc-resolve`, `xhc-tc`, `xhc-totality`, `xhc-dependent`, `xhc-fc`, `xhc-grin`, `xhc-lir`).

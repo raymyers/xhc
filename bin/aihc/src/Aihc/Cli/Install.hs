@@ -212,6 +212,7 @@ import Aihc.Cli.TypeArtifact (TypeArtifact (..), decodeTypeArtifact, encodeTypeA
 import Aihc.Fc (DesugarConfig (..), FcDesugarResult (..))
 import Aihc.Fc qualified as Fc
 import Aihc.Fc.Coverage qualified as Coverage
+import Aihc.Cubical.Erase qualified as Cubical
 import Aihc.Grin qualified as Grin
 import Aihc.Hackage.Cabal qualified as HackageCabal
 import Aihc.Hackage.Cpp (cabalMacrosHeader)
@@ -7610,7 +7611,8 @@ compileFcModules primPackage config probe verbose outputPaths parts = foldM comp
       let paths = outputPaths name
       verbose ("Lower GRIN: " <> T.unpack name)
       nextHeapEra
-      loweredProgram <- either (ioError . userError . ("GRIN generation failed: " <>)) pure (Grin.lowerProgram primPackage program)
+      erasedProgram <- either (ioError . userError . ("2LTT cubical erasure failed: " <>) . show) pure (Cubical.eraseCubicalFc program)
+      loweredProgram <- either (ioError . userError . ("GRIN generation failed: " <>)) pure (Grin.lowerProgram primPackage erasedProgram)
       (plainProgram, pointsTo) <-
         if compileGrinPointsTo config
           then nextHeapEra >> optimizeGrinPointsTo probe verbose name loweredProgram
