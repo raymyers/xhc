@@ -4,8 +4,12 @@
   inputs = {
     horizon-platform.url = "git+https://nixlab.openfp.net/package-sets/haskell/horizon-platform?ref=refs/tags/snapshots/lts/ghc-10.0.x/10";
     nixpkgs.url = "github:nixos/nixpkgs?ref=refs/tags/25.11";
+    xhc-syntax = {
+      url = "git+https://nixlab.openfp.net/xhc/xhc-syntax?ref=refs/tags/0.3.0.0";
+      flake = false;
+    };
     xhc-parser = {
-      url = "git+https://nixlab.openfp.net/xhc/xhc-parser?ref=refs/tags/0.2.0.0";
+      url = "git+https://nixlab.openfp.net/xhc/xhc-parser?ref=refs/tags/0.3.0.0";
       flake = false;
     };
     xhc-resolve = {
@@ -24,12 +28,24 @@
       url = "git+https://nixlab.openfp.net/xhc/xhc-dependent?ref=refs/tags/0.2.0.0";
       flake = false;
     };
+    xhc-cubical = {
+      url = "git+https://nixlab.openfp.net/xhc/xhc-cubical?ref=refs/tags/0.3.0.3";
+      flake = false;
+    };
+    xhc-fc-syntax = {
+      url = "git+https://nixlab.openfp.net/xhc/xhc-fc-syntax?ref=refs/tags/0.2.0.0";
+      flake = false;
+    };
     xhc-fc = {
       url = "git+https://nixlab.openfp.net/xhc/xhc-fc?ref=refs/tags/0.2.0.0";
       flake = false;
     };
+    xhc-grin-opt = {
+      url = "git+https://nixlab.openfp.net/xhc/xhc-grin-opt?ref=refs/tags/0.2.0.0";
+      flake = false;
+    };
     xhc-grin = {
-      url = "git+https://nixlab.openfp.net/xhc/xhc-grin?ref=refs/tags/0.2.0.0";
+      url = "git+https://nixlab.openfp.net/xhc/xhc-grin?ref=refs/tags/0.3.0.0";
       flake = false;
     };
     xhc-lir = {
@@ -48,12 +64,16 @@
       self,
       horizon-platform,
       nixpkgs,
+      xhc-syntax,
       xhc-parser,
       xhc-resolve,
       xhc-tc,
       xhc-totality,
       xhc-dependent,
+      xhc-cubical,
+      xhc-fc-syntax,
       xhc-fc,
+      xhc-grin-opt,
       xhc-grin,
       xhc-lir,
     }:
@@ -239,9 +259,38 @@
             src = "${xhc-totality}/xhc-totality";
             enableSharedLibraries = false;
             doHaddock = false;
+            jailbreak = true;
             libraryHaskellDepends = [
               base
               containers
+              text
+            ];
+            license = lib.licenses.unlicense;
+          }
+        ) { }
+      );
+
+      xhcSyntaxPkg = hlib.dontCheck (
+        hp.callPackage (
+          {
+            mkDerivation,
+            base,
+            containers,
+            lib,
+            prettyprinter,
+            text,
+          }:
+          mkDerivation {
+            pname = "xhc-syntax";
+            version = "0.3.0.0";
+            src = "${xhc-syntax}/xhc-syntax";
+            enableSharedLibraries = false;
+            doHaddock = false;
+            jailbreak = true;
+            libraryHaskellDepends = [
+              base
+              containers
+              prettyprinter
               text
             ];
             license = lib.licenses.unlicense;
@@ -262,13 +311,15 @@
             megaparsec,
             prettyprinter,
             text,
+            xhc-syntax,
           }:
           mkDerivation {
             pname = "xhc-parser";
-            version = "0.2.0.0";
+            version = "0.3.0.0";
             src = "${xhc-parser}/xhc-parser";
             enableSharedLibraries = false;
             doHaddock = false;
+            jailbreak = true;
             libraryHaskellDepends = [
               array
               base
@@ -278,10 +329,11 @@
               megaparsec
               prettyprinter
               text
+              xhc-syntax
             ];
             license = lib.licenses.unlicense;
           }
-        ) { }
+        ) { xhc-syntax = xhcSyntaxPkg; }
       );
 
       xhcResolvePkg = hlib.dontCheck (
@@ -302,6 +354,7 @@
             src = "${xhc-resolve}/xhc-resolve";
             enableSharedLibraries = false;
             doHaddock = false;
+            jailbreak = true;
             libraryHaskellDepends = [
               base
               containers
@@ -338,6 +391,7 @@
             src = "${xhc-tc}/xhc-tc";
             enableSharedLibraries = false;
             doHaddock = false;
+            jailbreak = true;
             libraryHaskellDepends = [
               base
               containers
@@ -374,6 +428,7 @@
             src = "${xhc-dependent}/xhc-dependent";
             enableSharedLibraries = false;
             doHaddock = false;
+            jailbreak = true;
             libraryHaskellDepends = [
               base
               containers
@@ -420,6 +475,7 @@
             src = "${xhc-fc}/xhc-fc";
             enableSharedLibraries = false;
             doHaddock = false;
+            jailbreak = true;
             libraryHaskellDepends = [
               array
               async
@@ -451,6 +507,129 @@
         }
       );
 
+      xhcCubicalPkg = hlib.dontCheck (
+        hp.callPackage (
+          {
+            mkDerivation,
+            base,
+            containers,
+            lib,
+            text,
+            xhc-fc,
+          }:
+          mkDerivation {
+            pname = "xhc-cubical";
+            version = "0.3.0.3";
+            src = "${xhc-cubical}/xhc-cubical";
+            enableSharedLibraries = false;
+            doHaddock = false;
+            jailbreak = true;
+            libraryHaskellDepends = [
+              base
+              containers
+              text
+              xhc-fc
+            ];
+            license = lib.licenses.unlicense;
+          }
+        ) { xhc-fc = xhcFcPkg; }
+      );
+
+      xhcFcSyntaxPkg = hlib.dontCheck (
+        hp.callPackage (
+          {
+            mkDerivation,
+            array,
+            base,
+            binary,
+            bytestring,
+            containers,
+            deepseq,
+            directory,
+            filepath,
+            lib,
+            megaparsec,
+            monoidmap,
+            prettyprinter,
+            text,
+            transformers,
+            xhc-resolve,
+            xhc-tc,
+          }:
+          mkDerivation {
+            pname = "xhc-fc-syntax";
+            version = "0.2.0.0";
+            src = "${xhc-fc-syntax}/xhc-fc-syntax";
+            enableSharedLibraries = false;
+            doHaddock = false;
+            jailbreak = true;
+            libraryHaskellDepends = [
+              array
+              base
+              binary
+              bytestring
+              containers
+              deepseq
+              directory
+              filepath
+              megaparsec
+              monoidmap
+              prettyprinter
+              text
+              transformers
+              xhc-resolve
+              xhc-tc
+            ];
+            license = lib.licenses.unlicense;
+          }
+        ) {
+          inherit monoidmap;
+          xhc-resolve = xhcResolvePkg;
+          xhc-tc = xhcTcPkg;
+        }
+      );
+
+      xhcGrinOptPkg = hlib.dontCheck (
+        hp.callPackage (
+          {
+            mkDerivation,
+            base,
+            bytestring,
+            containers,
+            deepseq,
+            lib,
+            monoidmap,
+            text,
+            transformers,
+            vector,
+            xhc-fc-syntax,
+          }:
+          mkDerivation {
+            pname = "xhc-grin-opt";
+            version = "0.2.0.0";
+            src = "${xhc-grin-opt}/xhc-grin-opt";
+            enableSharedLibraries = false;
+            doHaddock = false;
+            jailbreak = true;
+            libraryHaskellDepends = [
+              base
+              bytestring
+              containers
+              deepseq
+              monoidmap
+              text
+              transformers
+              vector
+              xhc-fc-syntax
+            ];
+            license = lib.licenses.unlicense;
+          }
+        ) {
+          inherit monoidmap;
+          xhc-fc-syntax = xhcFcSyntaxPkg;
+        }
+      );
+
       xhcGrinPkg = hlib.dontCheck (
         hp.callPackage (
           {
@@ -468,16 +647,19 @@
             text,
             transformers,
             vector,
+            xhc-cubical,
             xhc-fc,
+            xhc-grin-opt,
             xhc-resolve,
             xhc-tc,
           }:
           mkDerivation {
             pname = "xhc-grin";
-            version = "0.2.0.0";
+            version = "0.3.0.0";
             src = "${xhc-grin}/xhc-grin";
             enableSharedLibraries = false;
             doHaddock = false;
+            jailbreak = true;
             libraryHaskellDepends = [
               array
               base
@@ -491,7 +673,9 @@
               text
               transformers
               vector
+              xhc-cubical
               xhc-fc
+              xhc-grin-opt
               xhc-resolve
               xhc-tc
             ];
@@ -499,7 +683,9 @@
           }
         ) {
           inherit monoidmap;
+          xhc-cubical = xhcCubicalPkg;
           xhc-fc = xhcFcPkg;
+          xhc-grin-opt = xhcGrinOptPkg;
           xhc-resolve = xhcResolvePkg;
           xhc-tc = xhcTcPkg;
         }
@@ -532,6 +718,7 @@
             pname = "xhc-lir";
             version = "0.2.0.0";
             src = "${xhc-lir}/xhc-lir";
+            jailbreak = true;
             enableSharedLibraries = false;
             doHaddock = false;
             libraryHaskellDepends = [
@@ -599,6 +786,7 @@
             transformers,
             unix,
             vector,
+            xhc-cubical,
             xhc-dependent,
             xhc-fc,
             xhc-grin,
@@ -612,7 +800,7 @@
           }:
           mkDerivation {
             pname = "aihc";
-            version = "0.2.0.0";
+            version = "0.3.0.0";
             src = ./.;
             postUnpack = ''
               sourceRoot="$sourceRoot/bin/aihc"
@@ -659,6 +847,7 @@
               transformers
               unix
               vector
+              xhc-cubical
               xhc-dependent
               xhc-fc
               xhc-grin
@@ -683,6 +872,7 @@
           xhc-resolve = xhcResolvePkg;
           xhc-tc = xhcTcPkg;
           xhc-totality = xhcTotalityPkg;
+          xhc-cubical = xhcCubicalPkg;
           xhc-dependent = xhcDependentPkg;
           xhc-fc = xhcFcPkg;
           xhc-grin = xhcGrinPkg;
@@ -779,6 +969,36 @@
           cd "$TMPDIR/neg-refl"
           if xhc build BadRefl.hs --output bad-refl; then
             echo "ERROR: false Refl unexpectedly compiled"
+            exit 1
+          fi
+
+          touch "$out"
+        '';
+
+        xhc-cubical-smoke = pkgs.runCommand "xhc-cubical-smoke" { nativeBuildInputs = [ xhc ]; } ''
+          set -euo pipefail
+          export HOME="$TMPDIR"
+          export XDG_CACHE_HOME="$TMPDIR/cache"
+          export XDG_DATA_HOME="$TMPDIR/data"
+          mkdir -p "$TMPDIR/cubical"
+
+          cat > "$TMPDIR/cubical/Main.hs" <<'EOF'
+          {-# LANGUAGE CubicalTypes, DependentTypes, DataKinds, GADTs, PolyKinds #-}
+          module Main where
+
+          data PropEq (a :: k) (b :: k) where
+            Refl :: PropEq x x
+
+          main :: IO ()
+          main = case (Refl :: PropEq 'True 'True) of
+            Refl -> putStrLn "cubical ok"
+          EOF
+          cd "$TMPDIR/cubical"
+          xhc build --keep-grin Main.hs --output cubical-pos
+          actual="$(./cubical-pos)"
+          test "$actual" = "cubical ok"
+          if grep -rnE '\b(hcomp|transp|PathP|unglue|IsOne)\b' . --include='*.grin'; then
+            echo "ERROR: cubical construct leaked into GRIN"
             exit 1
           fi
 
