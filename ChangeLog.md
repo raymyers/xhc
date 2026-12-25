@@ -1,5 +1,10 @@
 # Revision history for xhc
 
+## 0.4.0.0 -- 2026-12-25
+
+* Integrate `xhc-dependent` `0.4.0.0` (`EquationSoundnessProof` and verified equation normalization), `xhc-grin-opt` `0.4.0.0` (`GcRootProof` pointer-map witnesses and `Aihc.Util.QuotientSet` order-independent folds), and `xhc-lir` `0.4.0.0` (bounded immediate witnesses in `Aihc.Native`).
+* Add `checks.x86_64-linux.xhc-self-host-smoke` verifying dependent proofs, quotiented folds, and native lowering end-to-end.
+
 ## 0.3.0.0 -- 2026-12-25
 
 * Add Two-Level Cubical Type Theory (`-XCubicalTypes`) via `xhc-cubical`, `xhc-syntax` `0.3.0.0`, `xhc-parser` `0.3.0.0` (with post-arrow matchability multiplicity `->%m`), and `xhc-grin` `0.3.0.0`.

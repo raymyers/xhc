@@ -25,7 +25,7 @@
       flake = false;
     };
     xhc-dependent = {
-      url = "git+https://nixlab.openfp.net/xhc/xhc-dependent?ref=refs/tags/0.2.0.0";
+      url = "git+https://nixlab.openfp.net/xhc/xhc-dependent?ref=refs/tags/0.4.0.0";
       flake = false;
     };
     xhc-cubical = {
@@ -41,7 +41,7 @@
       flake = false;
     };
     xhc-grin-opt = {
-      url = "git+https://nixlab.openfp.net/xhc/xhc-grin-opt?ref=refs/tags/0.2.0.0";
+      url = "git+https://nixlab.openfp.net/xhc/xhc-grin-opt?ref=refs/tags/0.4.0.0";
       flake = false;
     };
     xhc-grin = {
@@ -49,7 +49,7 @@
       flake = false;
     };
     xhc-lir = {
-      url = "git+https://nixlab.openfp.net/xhc/xhc-lir?ref=refs/tags/0.2.0.0";
+      url = "git+https://nixlab.openfp.net/xhc/xhc-lir?ref=refs/tags/0.4.0.0";
       flake = false;
     };
   };
@@ -424,7 +424,7 @@
           }:
           mkDerivation {
             pname = "xhc-dependent";
-            version = "0.2.0.0";
+            version = "0.4.0.0";
             src = "${xhc-dependent}/xhc-dependent";
             enableSharedLibraries = false;
             doHaddock = false;
@@ -606,7 +606,7 @@
           }:
           mkDerivation {
             pname = "xhc-grin-opt";
-            version = "0.2.0.0";
+            version = "0.4.0.0";
             src = "${xhc-grin-opt}/xhc-grin-opt";
             enableSharedLibraries = false;
             doHaddock = false;
@@ -716,7 +716,7 @@
           }:
           mkDerivation {
             pname = "xhc-lir";
-            version = "0.2.0.0";
+            version = "0.4.0.0";
             src = "${xhc-lir}/xhc-lir";
             jailbreak = true;
             enableSharedLibraries = false;
@@ -800,7 +800,7 @@
           }:
           mkDerivation {
             pname = "aihc";
-            version = "0.3.0.0";
+            version = "0.4.0.0";
             src = ./.;
             postUnpack = ''
               sourceRoot="$sourceRoot/bin/aihc"
@@ -1001,6 +1001,44 @@
             echo "ERROR: cubical construct leaked into GRIN"
             exit 1
           fi
+
+          touch "$out"
+        '';
+
+        xhc-self-host-smoke = pkgs.runCommand "xhc-self-host-smoke" { nativeBuildInputs = [ xhc ]; } ''
+          set -euo pipefail
+          export HOME="$TMPDIR"
+          export XDG_CACHE_HOME="$TMPDIR/cache"
+          export XDG_DATA_HOME="$TMPDIR/data"
+          mkdir -p "$TMPDIR/selfhost"
+
+          cat > "$TMPDIR/selfhost/Main.hs" <<'EOF'
+          {-# LANGUAGE CubicalTypes, DependentTypes, DataKinds, GADTs, PolyKinds, TypeFamilies #-}
+          module Main where
+
+          data PropEq (a :: k) (b :: k) where
+            Refl :: PropEq x x
+
+          data Nat = Z | S Nat
+
+          type family AddN (a :: Nat) (b :: Nat) :: Nat where
+            AddN 'Z y = y
+            AddN ('S x) y = 'S (AddN x y)
+
+          addN :: Nat -> Nat -> Nat
+          addN Z y = y
+          addN (S x) y = S (addN x y)
+
+          main :: IO ()
+          main = case (Refl :: PropEq (AddN ('S 'Z) ('S 'Z)) ('S ('S 'Z))) of
+            Refl -> case addN (S Z) (S Z) of
+              S (S Z) -> putStrLn "xhc 0.4.0.0 self-host ok"
+              _ -> putStrLn "unexpected"
+          EOF
+          cd "$TMPDIR/selfhost"
+          xhc build -O1 --keep-grin Main.hs --output selfhost-bin
+          actual="$(./selfhost-bin)"
+          test "$actual" = "xhc 0.4.0.0 self-host ok"
 
           touch "$out"
         '';
