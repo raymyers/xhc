@@ -22,12 +22,11 @@
 ```bash
 nix build .#xhc
 nix build .#checks.x86_64-linux.xhc-smoke
-nix develop
 ```
 
 ### Cabal
 
-Inside `nix develop` (or with GHC + LLVM + WASI tools on `PATH`):
+With GHC, LLVM, and WASI tools on `PATH`:
 
 ```bash
 cabal build all
