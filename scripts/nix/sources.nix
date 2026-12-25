@@ -1,0 +1,191 @@
+{root}: let
+  matchesSuffix = pkgs: suffixes: path: let
+    baseName = baseNameOf path;
+  in
+    builtins.any (suffix: pkgs.lib.hasSuffix suffix baseName) suffixes;
+
+  # A directory is kept only when it leads to one of the prefixes or lies
+  # under one. A filter that keeps every directory makes each new directory
+  # anywhere in the repository change every source hash, and that rebuilds
+  # every package.
+  keepsDirectory = pkgs: prefixes: relPath: let
+    directory = relPath + "/";
+  in
+    builtins.any (prefix: pkgs.lib.hasPrefix prefix directory || pkgs.lib.hasPrefix directory prefix) prefixes;
+
+  mkComponentSrc = subpath: suffixes: pkgs:
+    pkgs.lib.cleanSourceWith {
+      src = root + subpath;
+      filter = path: type: let
+        baseName = baseNameOf path;
+        matchesSourceSuffix = matchesSuffix pkgs suffixes path;
+      in
+        type == "directory" || matchesSourceSuffix || baseName == "LICENSE" || baseName == "CHANGELOG.md";
+    };
+
+  mkRootSubsetSrc = prefixes: suffixes: pkgs:
+    pkgs.lib.cleanSourceWith {
+      src = root;
+      filter = path: type: let
+        baseName = baseNameOf path;
+        relPath = pkgs.lib.removePrefix ((toString root) + "/") (toString path);
+        inSubset = builtins.any (prefix: pkgs.lib.hasPrefix prefix relPath) prefixes;
+        matchesSourceSuffix = matchesSuffix pkgs suffixes path;
+      in
+        if type == "directory"
+        then keepsDirectory pkgs prefixes relPath
+        else inSubset && (matchesSourceSuffix || baseName == "LICENSE" || baseName == "CHANGELOG.md");
+    };
+
+  exampleSourceSuffixes = [
+    ".hs"
+    ".hs-boot"
+    ".cabal"
+    "args"
+    "exit"
+    "exit.wasm32-wasip3"
+    "max-peak-heap-bytes"
+    "stdin"
+    "stderr"
+    "stdout"
+    "wasm-preopen-paths"
+  ];
+
+  # The core libraries carry headers of their own: a capi import of
+  # Foreign.C.Error names one, and its wrapper is compiled against it.
+  # The runtime package aihc-rts is C, headers and Lir units.
+  # aihc-data has the WIT world of the wasm32-wasip3 link and the driver of
+  # the WebAssembly engine. It also has the patches for Hackage releases.
+  coreLibrarySourceSuffixes = exampleSourceSuffixes ++ [".c" ".h" ".lir" ".wit" ".mjs" ".patch"];
+
+  projectPackagePrefixes = ["bin/" "components/" "tooling/" "core-libs/"];
+
+  # The json library of aihc is private. The tooling packages compile its
+  # source directory in place, so their tests need it.
+  sharedTestSources = ["bin/aihc/libs/json/"];
+in rec {
+  # Source filtering: only include relevant files for each component.
+  # This prevents rebuilds when unrelated files change.
+  baseSrc = mkComponentSrc "/core-libs/aihc-base" [
+    ".hs"
+    ".hs-boot"
+    ".cabal"
+    ".h"
+  ];
+
+  primSrc = mkComponentSrc "/core-libs/aihc-prim" [
+    ".hs"
+    ".hs-boot"
+    ".cabal"
+  ];
+
+  rtsSrc = mkComponentSrc "/core-libs/aihc-rts" [
+    ".cabal"
+    ".c"
+    ".h"
+    ".lir"
+  ];
+
+  systemCxxStdLibSrc = mkComponentSrc "/core-libs/system-cxx-std-lib" [
+    ".cabal"
+  ];
+
+  examplesSrc = mkRootSubsetSrc ["examples/"] exampleSourceSuffixes;
+
+  coreLibrariesSrc = mkRootSubsetSrc ["core-libs/"] coreLibrarySourceSuffixes;
+
+  exampleSrc = exampleName:
+    mkRootSubsetSrc ["examples/${exampleName}/"] exampleSourceSuffixes;
+
+  # The files that a plan of the project packages reads: the project file,
+  # the cabal files, and the lock files. The Hackage sources of the aihc test
+  # suites change only when one of these changes.
+  projectPlanSrc = pkgs:
+    pkgs.lib.cleanSourceWith {
+      src = root;
+      filter = path: type: let
+        baseName = baseNameOf path;
+        relPath = pkgs.lib.removePrefix ((toString root) + "/") (toString path);
+        inPackages = builtins.any (prefix: pkgs.lib.hasPrefix prefix relPath) projectPackagePrefixes;
+        isFixture = pkgs.lib.hasInfix "/test/Test/Fixtures/" (toString path) || pkgs.lib.hasInfix "/fixtures/" (toString path);
+      in
+        if type == "directory"
+        then !isFixture && keepsDirectory pkgs projectPackagePrefixes relPath
+        else
+          relPath
+          == "cabal.project"
+          || (inPackages && !isFixture && (pkgs.lib.hasSuffix ".cabal" baseName || baseName == "aihc.lock"));
+    };
+
+  # Include the Cabal files that cabal.project names. Include full source
+  # for the test packages and the shared test sources.
+  projectTestSrc = packageDirectories: pkgs: let
+    testPrefixes = map (directory: directory + "/") packageDirectories ++ sharedTestSources;
+  in
+    pkgs.lib.cleanSourceWith {
+      src = pkgs.lib.cleanSource root;
+      filter = path: type: let
+        relPath = pkgs.lib.removePrefix ((toString root) + "/") (toString path);
+        parts = pkgs.lib.splitString "/" relPath;
+        inTests = builtins.any (prefix: pkgs.lib.hasPrefix prefix relPath) testPrefixes;
+        inPackages = builtins.any (prefix: pkgs.lib.hasPrefix prefix relPath) projectPackagePrefixes;
+        isBuildOutput =
+          builtins.any (part: builtins.elem part ["dist-newstyle" ".aihc-target" "node_modules"])
+          parts;
+      in
+        !isBuildOutput
+        && (
+          if type == "directory"
+          then keepsDirectory pkgs testPrefixes relPath || (builtins.length parts <= 2 && keepsDirectory pkgs projectPackagePrefixes relPath)
+          else relPath == "cabal.project" || inTests || (inPackages && builtins.length parts == 3 && pkgs.lib.hasSuffix ".cabal" relPath)
+        );
+    };
+
+  # Filtered source for nix linting - only nix files.
+  nixSrc = pkgs:
+    pkgs.lib.cleanSourceWith {
+      src = root;
+      filter = path: type: let
+        baseName = baseNameOf path;
+      in
+        type == "directory" || pkgs.lib.hasSuffix ".nix" baseName;
+    };
+
+  # Cabal formatting should not be invalidated by ordinary Haskell changes.
+  cabalSrc = pkgs:
+    pkgs.lib.cleanSourceWith {
+      src = root;
+      filter = path: type:
+        type == "directory" || pkgs.lib.hasSuffix ".cabal" (baseNameOf path);
+    };
+
+  # Filtered source for C linting/formatting, including tool configuration.
+  cSrc = pkgs:
+    pkgs.lib.cleanSourceWith {
+      src = root;
+      filter = path: type: let
+        baseName = baseNameOf path;
+        relPath = pkgs.lib.removePrefix ((toString root) + "/") (toString path);
+        isBuildOutput = relPath == "dist-newstyle" || pkgs.lib.hasPrefix "dist-newstyle/" relPath;
+        isCSource =
+          pkgs.lib.hasSuffix ".c" baseName
+          || pkgs.lib.hasSuffix ".h" baseName
+          || pkgs.lib.hasSuffix ".wit" baseName;
+        isCConfig = baseName == ".clang-format" || baseName == ".clang-tidy";
+        # A fixture's C source is a test input, and may include a header that
+        # only exists once the install under test has generated it.
+        isFixture = pkgs.lib.hasInfix "/test/Test/Fixtures/" (toString path);
+      in
+        !isBuildOutput && !isFixture && (type == "directory" || isCSource || isCConfig);
+    };
+
+  # Filtered source for scripts - only shell scripts.
+  scriptsSrc = pkgs:
+    pkgs.lib.cleanSourceWith {
+      src = root;
+      filter = path: type: let
+        baseName = baseNameOf path;
+      in
+        type == "directory" || (pkgs.lib.hasSuffix ".sh" baseName && pkgs.lib.hasInfix "/scripts" (toString path));
+    };
+}

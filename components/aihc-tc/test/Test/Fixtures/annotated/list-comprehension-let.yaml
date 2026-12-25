@@ -1,0 +1,15 @@
+annotated:
+- |-
+  module Test where
+  withLet list = [ y | x <- list, let y = x ]
+  │       │      │     └─ type: a     └─ type: a
+  │       │      └─ type: [a]; type-args: a
+  │       └─ type: [a]
+  └─ type: ∀ a. [a] → [a]
+extensions: []
+modules:
+- |
+  module Test where
+  withLet list = [ y | x <- list, let y = x ]
+reason: let qualifiers extend the scope of later qualifiers and the body
+status: pass

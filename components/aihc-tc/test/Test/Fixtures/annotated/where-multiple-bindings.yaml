@@ -1,0 +1,30 @@
+annotated:
+- |-
+  module Test where
+  data Bool = True | False
+       │      │      └─ type: Bool
+       │      └─ type: Bool
+       └─ type: Type
+  f x y = x + y
+  │ │ │     └─ type: a → b → a; type-args: a, b
+  │ │ └─ type: b
+  │ └─ type: a
+  └─ type: ∀ a b. a → b → a
+    where
+      (+) a b = a
+      │   │ └─ type: b
+      │   └─ type: a
+      └─ type: ∀ a b. a → b → a
+      zero = True
+      └─ type: Bool
+extensions: []
+modules:
+- |
+  module Test where
+  data Bool = True | False
+  f x y = x + y
+    where
+      (+) a b = a
+      zero = True
+reason: ''
+status: pass

@@ -1,0 +1,101 @@
+; A stable name has four slots on every target: header, referent, hash, and link.
+; The caller reserves four slots. This operation must not collect. With
+; several capabilities, the name of a young referent gives null: the caller
+; collects at its store safepoint, which moves the referent into gen2, and
+; makes the name again. Two names of one object are then equal. The list of
+; names is global, so the name record is global as well.
+; The collector treats the referent and lookup link as weak pointers.
+; A live name preserves its hash after its referent dies.
+
+include "aihc_constants.lir"
+
+extern func @aihc_record_allocate(ptr, ptr, i64) -> ptr cc c
+extern func @aihc_stable_name_escapes(ptr, ptr) -> i64 cc c
+
+data @aihc_stable_name_info align 8 = {
+  ptr null,
+  ptr null,
+  code null,
+  ptr null,
+  i16 0,
+  i8 0,
+  i8 @AIHC_FRAME_NONE,
+  i8 @AIHC_NEEDS_EVAL_NONE,
+  i8 @AIHC_OBJECT_STABLE_NAME,
+  i16 0                   ; constructor_index
+}
+
+extern func @aihc_fail(ptr) cc c
+; The address of the machine's stable-name list head.
+extern func @aihc_stable_names(ptr) -> ptr cc c
+extern func @aihc_capability_object_lock(ptr) cc c
+extern func @aihc_capability_object_unlock(ptr) cc c
+; The next hash, after which the machine's counter advances.
+extern func @aihc_stable_name_take_hash(ptr) -> i64 cc c
+
+data @aihc_stable_name_null_message align 1 = {
+  bytes "stable-name primitive received null", zero 1
+}
+
+; Reuse a live name while its referent remains live.
+; Compiled code compares names as pointers and reads the stored hash.
+; The referent is the raw reference: a value can carry a pointer tag in
+; its low three bits, and the tag is not part of the key.
+export func @aihc_stable_name_make(%capability: ptr, %given: ptr) -> ptr cc c {
+entry:
+  %given_word = ptr.to_int %given
+  %tag = and i64 %given_word, 7
+  %value_word = sub i64 %given_word, %tag
+  %value = ptr.from_int %value_word
+  %missing = eq ptr %value, null
+  br %missing, invalid, search
+
+invalid:
+  call @aihc_fail(@aihc_stable_name_null_message)
+  trap "stable-name primitive received null"
+
+search:
+  %escapes = call @aihc_stable_name_escapes(%capability, %value)
+  %collect = ne i64 %escapes, 0
+  br %collect, escape, lookup
+
+escape:
+  return null
+
+; The object lock covers the search and the link, so two workers cannot
+; give one object two names.
+lookup:
+  call @aihc_capability_object_lock(%capability)
+  %head = call @aihc_stable_names(%capability)
+  %first = load ptr [%head] align 8
+  jump visit(%first)
+
+visit(%name: ptr):
+  %exhausted = eq ptr %name, null
+  br %exhausted, allocate, compare
+
+compare:
+  %referent = load ptr [%name + 8] align 8
+  %found = eq ptr %referent, %value
+  br %found, known, advance
+
+advance:
+  %next = load ptr [%name + 24] align 8
+  jump visit(%next)
+
+known:
+  call @aihc_capability_object_unlock(%capability)
+  return %name
+
+allocate:
+  %fresh = call @aihc_record_allocate(%capability, null, 4)
+  %hash = call @aihc_stable_name_take_hash(%capability)
+  %info = ptr.to_int @aihc_stable_name_info
+  store i64 %info, [%fresh] align 8
+  store ptr %value, [%fresh + 8] align 8
+  store i64 %hash, [%fresh + 16] align 8
+  store ptr %first, [%fresh + 24] align 8
+  store ptr %fresh, [%head] align 8
+  call @aihc_capability_object_unlock(%capability)
+  return %fresh
+}

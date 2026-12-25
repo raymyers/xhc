@@ -1,0 +1,91 @@
+---
+extensions:
+- MagicHash
+modules:
+- |
+  module Test (empty, walk) where
+
+  import GHC.Types (Int (..))
+
+  data T = A Int | B
+
+  data List = Nil | Cons Int List
+
+  empty :: List
+  empty = Nil
+
+  keep :: T -> List -> List
+  keep _ list = list
+  {-# NOINLINE keep #-}
+
+  size :: T -> Int
+  size _ = I# 1#
+  {-# NOINLINE size #-}
+
+  walk :: T -> T -> List
+  walk s t =
+    let go x = case x of
+          B -> Nil
+          other -> case other of
+            A n -> Cons n (go B)
+            B -> Nil
+     in case s of
+          A _ -> keep s (go t)
+          B -> Nil
+passes:
+- inline: grow
+expected: |-
+  scope 1 = "" Test
+  scope 2 = "aihc-prim" GHC.Types
+
+  import headers
+    constructors [2.cI#] 2.tInt :: sType;
+    constructors [2.cLifted, 2.cUnlifted] 2.tLevity :: sType;
+    2.sLiftedRep :: tRuntimeRep;
+    constructors [2.cVecRep, 2.cTupleRep, 2.cSumRep, 2.cBoxedRep, 2.cIntRep, 2.cInt8Rep, 2.cInt16Rep, 2.cInt32Rep, 2.cInt64Rep, 2.cWordRep, 2.cWord8Rep, 2.cWord16Rep, 2.cWord32Rep, 2.cWord64Rep, 2.cAddrRep, 2.cFloatRep, 2.cDoubleRep] 2.tRuntimeRep :: sType;
+    2.tTYPE :: ∀(rep : tRuntimeRep). sType;
+    2.sType :: sType;
+    2.cBoxedRep :: tLevity → tRuntimeRep;
+    2.cLifted :: tLevity
+
+  import synonyms
+    2.sLiftedRep = cBoxedRep cLifted;
+    2.sType = tTYPE sLiftedRep
+
+  type 1.tT :: sType {
+    1.cA :: tInt → tT;
+    1.cB :: tT
+  }
+
+  type 1.tList :: sType {
+    1.cNil :: tList;
+    1.cCons :: tInt → tList → tList
+  }
+
+  pub val 1.vempty :: tList
+    = cNil
+
+  val 1.vkeep noinline :: tT → tList → tList
+    = λ(unused x : tT) (y : tList).
+      y
+
+  pub val 1.vwalk :: tT → tT → tList
+    = λ(x : tT) (y : tT).
+      case x of {
+        cA (unused _pat : tInt) →
+          rec {
+            go : tT → tList =
+              λ(x{1} : tT).
+                case x{1} of {
+                  cB →
+                    cNil;
+                  cA (n : tInt) →
+                    cCons n (go cB)
+                }
+          } in
+          vkeep x (go y);
+        cB →
+          cNil
+      }
+status: pass
+reason: Before the move, the loop and the case after it each name their case binder _scrut. The loop moves into the A alternative, where _scrut is known to be A. The binders of the loop get fresh names first, so the next round of the inliner does not take that fact for the case binder of the loop.

@@ -1,0 +1,83 @@
+---
+extensions:
+- DerivingStrategies
+modules:
+- |
+  {-# LANGUAGE DerivingStrategies #-}
+  module Test where
+
+  import GHC.Classes (Eq(..))
+  import GHC.Types (Bool)
+
+  data Tree a = Leaf a | Branch (Tree a) (Tree a)
+    deriving stock Eq
+
+  sameTree :: Eq a => Tree a -> Tree a -> Bool
+  sameTree = (==)
+expected: |-
+  scope 1 = "" Test
+  scope 2 = "aihc-prim" GHC.Classes
+  scope 3 = "aihc-prim" GHC.Types
+
+  import headers
+    constructors [2.c$Dict$Eq] 2.t$Dict$Eq :: ∀(a : sType). sType;
+    constructors [3.cFalse, 3.cTrue] 3.tBool :: sType;
+    constructors [3.cLifted, 3.cUnlifted] 3.tLevity :: sType;
+    3.sLiftedRep :: tRuntimeRep;
+    constructors [3.cVecRep, 3.cTupleRep, 3.cSumRep, 3.cBoxedRep, 3.cIntRep, 3.cInt8Rep, 3.cInt16Rep, 3.cInt32Rep, 3.cInt64Rep, 3.cWordRep, 3.cWord8Rep, 3.cWord16Rep, 3.cWord32Rep, 3.cWord64Rep, 3.cAddrRep, 3.cFloatRep, 3.cDoubleRep] 3.tRuntimeRep :: sType;
+    3.tTYPE :: ∀(rep : tRuntimeRep). sType;
+    3.sType :: sType;
+    2.c$Dict$Eq :: ∀(a : sType). (a → a → tBool) → (a → a → tBool) → t$Dict$Eq a;
+    2.v$dm$47$$61$ :: ∀(a : sType). t$Dict$Eq a → a → a → tBool;
+    2.v== :: ∀(a : sType). t$Dict$Eq a → a → a → tBool;
+    3.cBoxedRep :: tLevity → tRuntimeRep;
+    3.cFalse :: tBool;
+    3.cLifted :: tLevity;
+    3.cTrue :: tBool
+
+  import synonyms
+    3.sLiftedRep = cBoxedRep cLifted;
+    3.sType = tTYPE sLiftedRep
+
+  pub type 1.tTree (a : sType) :: sType {
+    pub 1.cLeaf :: ∀(a : sType). a → tTree a;
+    pub 1.cBranch :: ∀(a : sType). tTree a → tTree a → tTree a
+  }
+
+  pub val 1.v$fEqTreea :: ∀(a : sType). t$Dict$Eq a → t$Dict$Eq (tTree a)
+    = Λ(a : sType). λ($dEq : t$Dict$Eq a).
+      c$Dict$Eq @(tTree a) (v$fEqTreea$c== @a $dEq) (v$fEqTreea$c/= @a $dEq)
+
+  val 1.v$fEqTreea$c== :: ∀(a : sType). t$Dict$Eq a → tTree a → tTree a → tBool
+    = Λ(a : sType). λ($dEq : t$Dict$Eq a) (x : tTree a) (y : tTree a).
+      case x of {
+        cLeaf (a1 : a) →
+          case y of {
+            cLeaf (b1 : a) →
+              v== @a $dEq a1 b1;
+            _ →
+              cFalse
+          };
+        cBranch (a1 : tTree a) (a2 : tTree a) →
+          case y of {
+            cBranch (b1 : tTree a) (b2 : tTree a) →
+              case v== @(tTree a) (v$fEqTreea @a $dEq) a1 b1 of {
+                cTrue →
+                  v== @(tTree a) (v$fEqTreea @a $dEq) a2 b2;
+                cFalse →
+                  cFalse
+              };
+            _ →
+              cFalse
+          }
+      }
+
+  val 1.v$fEqTreea$c/= :: ∀(a : sType). t$Dict$Eq a → tTree a → tTree a → tBool
+    = Λ(a : sType). λ($dEq : t$Dict$Eq a).
+      v$dm$47$$61$ @(tTree a) (v$fEqTreea @a $dEq)
+
+  pub val 1.vsameTree :: ∀(a : sType). t$Dict$Eq a → tTree a → tTree a → tBool
+    = Λ(a : sType). λ($dEq : t$Dict$Eq a).
+      v== @(tTree a) (v$fEqTreea @a $dEq)
+status: pass
+reason: the derived Eq instance is an ordinary instance declaration that lowers to a dictionary

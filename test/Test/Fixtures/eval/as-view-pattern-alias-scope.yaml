@@ -1,0 +1,13 @@
+extensions: [ViewPatterns]
+modules:
+  - |
+    {-# LANGUAGE ViewPatterns #-}
+    module Test where
+    f :: Bool -> Bool
+    f (x@(const x -> y)) = y
+    result = f True
+expression: result
+output: 'True'
+status: pass
+reason: >
+  The as-pattern variable is in scope in the inner view pattern, as in GHC.

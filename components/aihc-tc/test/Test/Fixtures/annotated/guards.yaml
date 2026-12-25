@@ -1,0 +1,66 @@
+annotated:
+- |-
+  module Main where
+  import GHC.Types (Bool (..))
+  data Maybe a = Nothing | Just a
+       │         │         └─ type: ∀ a. a → Maybe a
+       │         └─ type: ∀ a. Maybe a
+       └─ type: Type → Type
+  otherwise :: Bool
+  otherwise = True
+  └─ type: GHC.Types.Bool
+  sign :: Bool -> Bool -> Bool
+  sign x y
+  │    │ └─ type: GHC.Types.Bool
+  │    └─ type: GHC.Types.Bool
+  └─ type: GHC.Types.Bool → GHC.Types.Bool → GHC.Types.Bool
+    | x = y
+    | otherwise = False
+  firstJust :: Maybe a -> a -> a
+  firstJust m d
+  │         │ └─ type: a
+  │         └─ type: Maybe a
+  └─ type: ∀ a. Maybe a → a → a
+    | Just x <- m = x
+      │    └─ type: a
+      └─ type: Maybe a
+  firstJust _ d = d
+  │         │ └─ type: a
+  │         └─ type: Maybe a
+  └─ type: ∀ a. Maybe a → a → a
+  pick :: Bool -> Maybe Bool
+  pick b
+  │    └─ type: GHC.Types.Bool
+  └─ type: GHC.Types.Bool → Maybe GHC.Types.Bool
+    | let c = b, c = Just c
+          │          └─ type: GHC.Types.Bool → Maybe GHC.Types.Bool; type-args: Bool
+          └─ type: GHC.Types.Bool
+    | otherwise = Nothing
+                  └─ type: Maybe GHC.Types.Bool; type-args: Bool
+    where
+      unused = b
+      └─ type: GHC.Types.Bool
+extensions: []
+modules:
+- |
+  module Main where
+  import GHC.Types (Bool (..))
+  data Maybe a = Nothing | Just a
+  otherwise :: Bool
+  otherwise = True
+  sign :: Bool -> Bool -> Bool
+  sign x y
+    | x = y
+    | otherwise = False
+  firstJust :: Maybe a -> a -> a
+  firstJust m d
+    | Just x <- m = x
+  firstJust _ d = d
+  pick :: Bool -> Maybe Bool
+  pick b
+    | let c = b, c = Just c
+    | otherwise = Nothing
+    where
+      unused = b
+reason: guards check boolean conditions, pattern guards, and let guards against a shared result type
+status: pass

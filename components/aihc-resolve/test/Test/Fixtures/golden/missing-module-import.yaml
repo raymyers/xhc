@@ -1,0 +1,17 @@
+---
+annotated:
+- |-
+  module Main where
+  import Missing.Foo
+  └─ m Error not found
+  x = importedValue
+  │   └─ v Error unbound
+  └─ v Main
+extensions: []
+modules:
+- |
+  module Main where
+  import Missing.Foo
+  x = importedValue
+reason: ''
+status: pass

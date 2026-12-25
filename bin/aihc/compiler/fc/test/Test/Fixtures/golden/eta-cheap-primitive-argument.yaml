@@ -1,0 +1,69 @@
+---
+extensions:
+- MagicHash
+modules:
+- |
+  module Test (render) where
+
+  import GHC.Prim (Word#, eqWord#, int2Word#, minusWord#)
+  import GHC.Types (Bool (..), Int (..))
+
+  showWord :: Word# -> [Bool] -> [Bool]
+  showWord w xs = case eqWord# w 0## of
+    1# -> True : xs
+    _ -> xs
+
+  render :: Int -> [Bool] -> [Bool]
+  render (I# value) = showWord (minusWord# 0## (int2Word# value))
+passes:
+- eta
+expected: |-
+  scope 1 = "" Test
+  scope 2 = "aihc-prim" GHC.Prim
+  scope 3 = "aihc-prim" GHC.Types
+
+  import prims
+    eqWord# = 2.veqWord# :: FUN @cWordRep @sLiftedRep tWord# (FUN @cWordRep @cIntRep tWord# tInt#);
+    int2Word# = 2.vint2Word# :: FUN @cIntRep @cWordRep tInt# tWord#;
+    minusWord# = 2.vminusWord# :: FUN @cWordRep @sLiftedRep tWord# (FUN @cWordRep @cWordRep tWord# tWord#)
+
+  import headers
+    constructors [3.cFalse, 3.cTrue] 3.tBool :: sType;
+    constructors [3.cI#] 3.tInt :: sType;
+    2.tInt# :: tTYPE cIntRep;
+    constructors [3.cLifted, 3.cUnlifted] 3.tLevity :: sType;
+    3.sLiftedRep :: tRuntimeRep;
+    constructors [3.cVecRep, 3.cTupleRep, 3.cSumRep, 3.cBoxedRep, 3.cIntRep, 3.cInt8Rep, 3.cInt16Rep, 3.cInt32Rep, 3.cInt64Rep, 3.cWordRep, 3.cWord8Rep, 3.cWord16Rep, 3.cWord32Rep, 3.cWord64Rep, 3.cAddrRep, 3.cFloatRep, 3.cDoubleRep] 3.tRuntimeRep :: sType;
+    3.tTYPE :: ∀(rep : tRuntimeRep). sType;
+    3.sType :: sType;
+    2.tWord# :: tTYPE cWordRep;
+    constructors [3.c[], 3.c:] 3.t[] :: ∀(a : sType). sType;
+    3.c: :: ∀(a : sType). a → t[] a → t[] a;
+    3.cBoxedRep :: tLevity → tRuntimeRep;
+    3.cI# :: FUN @cIntRep @sLiftedRep tInt# tInt;
+    3.cIntRep :: tRuntimeRep;
+    3.cLifted :: tLevity;
+    3.cTrue :: tBool;
+    3.cWordRep :: tRuntimeRep
+
+  import synonyms
+    3.sLiftedRep = cBoxedRep cLifted;
+    3.sType = tTYPE sLiftedRep
+
+  val 1.vshowWord :: FUN @cWordRep @sLiftedRep tWord# (t[] tBool → t[] tBool)
+    = λ(x : tWord#) (y : t[] tBool).
+      let _case : tInt# =
+        prim eqWord# x lit (0#cWordRep) :: tWord#;
+      case _case of {
+        1#cIntRep →
+          c: @tBool cTrue y;
+        _ →
+          y
+      }
+
+  pub val 1.vrender :: tInt → t[] tBool → t[] tBool
+    = λ(x : tInt) (eta{1} : t[] tBool).
+      let! cI# (value : tInt#) = x;
+      vshowWord (prim minusWord# lit (0#cWordRep) :: tWord# (prim int2Word# value)) eta{1}
+status: pass
+reason: The argument of the partial application 'showWord' is a call of 'minusWord#' on a call of 'int2Word#'. These primitives cannot fail, have no side effect, and do not allocate, so the partial application is cheap and 'render' takes both arguments.

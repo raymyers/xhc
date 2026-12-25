@@ -1,0 +1,63 @@
+---
+extensions: [TypeFamilies]
+modules:
+- |
+  {-# LANGUAGE TypeFamilies #-}
+  module Test where
+
+  import GHC.Types (Type)
+
+  data Box a = Box a
+  data Int = Int
+  type family Rep a :: Type -> Type
+  type instance Rep Int = Box
+  type family Swap (r :: Type -> Type) :: Type -> Type
+  type instance Swap Box = Box
+  type Swapped a = Swap (Rep a)
+
+  unbox :: Swapped Int a -> a
+  unbox (Box x) = x
+expected: |-
+  scope 1 = "" Test
+  scope 2 = "aihc-prim" GHC.Types
+
+  import headers
+    constructors [2.cLifted, 2.cUnlifted] 2.tLevity :: sType;
+    2.sLiftedRep :: tRuntimeRep;
+    constructors [2.cVecRep, 2.cTupleRep, 2.cSumRep, 2.cBoxedRep, 2.cIntRep, 2.cInt8Rep, 2.cInt16Rep, 2.cInt32Rep, 2.cInt64Rep, 2.cWordRep, 2.cWord8Rep, 2.cWord16Rep, 2.cWord32Rep, 2.cWord64Rep, 2.cAddrRep, 2.cFloatRep, 2.cDoubleRep] 2.tRuntimeRep :: sType;
+    2.tTYPE :: ∀(rep : tRuntimeRep). sType;
+    2.sType :: sType;
+    2.cBoxedRep :: tLevity → tRuntimeRep;
+    2.cLifted :: tLevity
+
+  import synonyms
+    2.sLiftedRep = cBoxedRep cLifted;
+    2.sType = tTYPE sLiftedRep
+
+  pub type 1.tBox (a : sType) :: sType {
+    pub 1.cBox :: ∀(a : sType). a → tBox a
+  }
+
+  pub type 1.tInt :: sType {
+    pub 1.cInt :: tInt
+  }
+
+  pub type 1.tRep (a : sType) :: sType → sType @N {}
+
+  axiom 1.$ax$Rep$Int : tRep tInt ~N tBox
+
+  pub type 1.tSwap (r : sType → sType) :: sType → sType @N {}
+
+  axiom 1.$ax$Swap$Box : tSwap tBox ~N tBox
+
+  pub type 1.sSwapped (a : sType) :: ∀(eta0 : sType). sType =
+    tSwap (tRep a)
+
+  pub val 1.vunbox :: ∀(a : sType). tSwap (tRep tInt) a → a
+    = Λ(a : sType). λ(x : tSwap (tRep tInt) a).
+      let! cBox (x{1} : a) = x;
+      x{1}
+status: pass
+reason: An eta-reduced synonym whose body is a family application has a
+  declared kind with pi-binders and a body kind with an arrow. Both spell the
+  same kind function, so the synonym lints.

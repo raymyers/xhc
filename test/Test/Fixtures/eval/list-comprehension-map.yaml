@@ -1,0 +1,16 @@
+expression: |
+  [not x | x <- xs]
+extensions: []
+modules:
+- |
+  module Test where
+  import Prelude hiding (False, True, not)
+  data Bool = False | True
+
+  not False = True
+  not True = False
+
+  xs = [False, True]
+output: ': True (: False [])'
+reason: evaluates a baseline list comprehension with one generator and mapped body
+status: pass

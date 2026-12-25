@@ -1,0 +1,63 @@
+annotated:
+- |-
+  module Test where
+  import GHC.Types (RuntimeRep(..), TYPE, Type)
+  type State# :: Type -> TYPE ('TupleRep '[])
+  data State# s
+       └─ type: Type → GHC.Types.TYPE ('GHC.Types.TupleRep 'GHC.Types.[])
+  data RealWorld
+       └─ type: Type
+  data Box# = MkBox#
+       │      └─ type: Box#
+       └─ type: Type
+
+  intValue = 10#
+  ││          └─ type: GHC.Prim.Int#
+  └─ type: GHC.Prim.Int#
+  └─ error: top-level binding intValue has unlifted type Int#
+
+  state :: State# RealWorld
+  state = state
+  └─ error: top-level binding state has unlifted type State# RealWorld
+  └─ type: State# RealWorld
+
+  tupleValue = (# 1#, 2# #)
+  ││            │  │   └─ type: GHC.Prim.Int#
+  ││            │  └─ type: GHC.Prim.Int#
+  ││            └─ type: GHC.Types.Tuple2# GHC.Prim.Int# GHC.Prim.Int#; type-args: Int#, Int#
+  └─ type: GHC.Types.Tuple2# GHC.Prim.Int# GHC.Prim.Int#
+  └─ error: top-level binding tupleValue has unlifted type Tuple2# Int# Int#
+
+  returnsInt _ = 10#
+  │          │   └─ type: GHC.Prim.Int#
+  │          └─ type: a
+  └─ type: ∀ a. a → GHC.Prim.Int#
+  boxedHash = MkBox#
+  └─ type: Box#
+extensions:
+- DataKinds
+- KindSignatures
+- MagicHash
+- StandaloneKindSignatures
+- UnboxedTuples
+modules:
+- |
+  module Test where
+  import GHC.Types (RuntimeRep(..), TYPE, Type)
+  type State# :: Type -> TYPE ('TupleRep '[])
+  data State# s
+  data RealWorld
+  data Box# = MkBox#
+
+  intValue = 10#
+
+  state :: State# RealWorld
+  state = state
+
+  tupleValue = (# 1#, 2# #)
+
+  returnsInt _ = 10#
+  boxedHash = MkBox#
+reason: rejects source top-level bindings with unlifted types while allowing functions
+  and lifted hash-named types
+status: pass

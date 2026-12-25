@@ -1,0 +1,44 @@
+annotated:
+- |-
+  module GHC.Num where
+  import GHC.Prim (Int#)
+  data Integer = IS Int#
+       │         │  └─ t GHC.Prim
+       │         └─ v GHC.Num
+       └─ t GHC.Num
+  class Num a where
+        └─ t GHC.Num
+    fromInteger :: Integer -> a
+    └─ v GHC.Num   └─ t GHC.Num
+- |-
+  module GHC.Prim where
+  data Int#
+       └─ t GHC.Prim
+- |-
+  module Main where
+  fromInteger x = x
+  └─ v Main   │   └─ v 0
+              └─ v 0
+  one = 1
+  │     └─ t GHC.Num
+  │     └─ v GHC.Num
+  └─ v Main
+extensions:
+- MagicHash
+modules:
+- |
+  module GHC.Prim where
+  data Int#
+- |
+  module GHC.Num where
+  import GHC.Prim (Int#)
+  data Integer = IS Int#
+  class Num a where
+    fromInteger :: Integer -> a
+- |
+  module Main where
+  fromInteger x = x
+  one = 1
+reason: integer literals resolve GHC.Num.fromInteger by default, even when a local
+  fromInteger is in scope
+status: pass

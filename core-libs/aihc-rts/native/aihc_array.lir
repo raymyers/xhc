@@ -1,0 +1,283 @@
+; The boxed-array runtime, written in Lir. See docs/lir.md.
+;
+; An array object is a heap value whose header is @aihc_array_info, whose
+; first field is the length, and whose elements follow. Every slot is eight
+; bytes on every target, so the offsets below hold on a 64-bit and on a
+; 32-bit target alike, and a header pointer travels through ptr.to_int.
+;
+;   offset 0        header      = @aihc_array_info
+;   offset 8        fields[0]   = length
+;   offset 16 + 8i  elements[i]
+;
+; Compiled code reads the length and reaches the elements itself: the Lir
+; lowering emits the element accesses of the boxed-array primitives as
+; loads and stores, unchecked as in GHC unless --check-prim-bounds is on,
+; so this unit holds the allocation and the bulk operations. The collector keeps aihc_array_length and aihc_array_elements in C: it
+; walks arrays that the GC fuzz harness builds with info tables of its own,
+; so the object-kind check stays where the collector can share it.
+
+include "aihc_constants.lir"
+
+extern func @aihc_fail(ptr) cc c
+extern func @aihc_gc_allocate(ptr, i64) -> ptr cc c
+extern func @aihc_write_barrier_range(ptr, ptr, i64, i64) cc c
+extern func @aihc_array_copy_escaping(ptr, ptr, i64, ptr, i64, i64) -> i64 cc c
+extern func @aihc_array_length(ptr) -> i64 cc c
+extern func @aihc_array_words(i64) -> i64 cc c
+extern func @aihc_memory_move(ptr, ptr, i64) cc c
+extern func @aihc_memory_set(ptr, i64, i64) cc c
+
+; The info table of every array. The collector reaches an array's elements
+; from the length rather than from field_is_pointer, which stays null as it
+; does for the C table this replaces.
+export data @aihc_array_info align 8 = {
+  ptr null,   ; identity
+  ptr null,   ; field_is_pointer
+  code null,  ; backend_entry
+  ptr null,   ; srt
+  i16 1,      ; field_count
+  i8 0,       ; remaining_arity
+  i8 @AIHC_FRAME_NONE,      ; frame_kind
+  i8 @AIHC_NEEDS_EVAL_NONE, ; needs_eval
+  i8 @AIHC_OBJECT_ARRAY,    ; object_kind
+  i16 0                     ; constructor_index
+}
+
+export data @aihc_frozen_array_info align 8 = {
+  ptr null,   ; identity
+  ptr null,   ; field_is_pointer
+  code null,  ; backend_entry
+  ptr null,   ; srt
+  i16 1,      ; field_count
+  i8 0,       ; remaining_arity
+  i8 @AIHC_FRAME_NONE,      ; frame_kind
+  i8 @AIHC_NEEDS_EVAL_NONE, ; needs_eval
+  i8 @AIHC_OBJECT_ARRAY,    ; object_kind
+  i16 0                     ; constructor_index
+}
+
+data @aihc_array_size_message align 1 = {
+  bytes "boxed-array size is invalid", zero 1
+}
+
+data @aihc_array_bounds_message align 1 = {
+  bytes "boxed-array index is out of bounds", zero 1
+}
+
+; Allocate an array of %count elements, each holding %initial.
+;
+; aihc_gc_allocate rejects a word count the address space cannot hold, so
+; this checks only that %count is a plausible length. The upper bound is the
+; largest count whose slots fit a 64-bit address space.
+export func @aihc_array_new(%capability: ptr, %count: i64, %initial: i64) -> ptr cc c {
+entry:
+  %negative = lt.s i64 %count, 0
+  %huge = gt.u i64 %count, 2305843009213693949
+  %invalid = or i1 %negative, %huge
+  br %invalid, invalid_size, allocate
+
+invalid_size:
+  call @aihc_fail(@aihc_array_size_message)
+  trap "boxed-array size is invalid"
+
+allocate:
+  %words = add i64 %count, 2
+  %array = call @aihc_gc_allocate(%capability, %words)
+  %initialized = call @aihc_array_initialize(%array, %count, %initial)
+  return %initialized
+}
+
+; Initialize memory already owned by this array. This does not advance the heap pointer.
+export func @aihc_array_initialize(%array: ptr, %count: i64, %initial: i64) -> ptr cc c {
+entry:
+  %header = ptr.to_int @aihc_array_info
+  store i64 %header, [%array] align 8
+  store i64 %count, [%array + 8] align 8
+  jump fill(0)
+
+fill(%index: i64):
+  %filled = ge.u i64 %index, %count
+  br %filled, done, fill_slot
+
+fill_slot:
+  %offset = mul i64 %index, 8
+  %slot = ptr.add %array, %offset
+  store i64 %initial, [%slot + 16] align 8
+  %next = add i64 %index, 1
+  jump fill(%next)
+
+done:
+  return %array
+}
+
+; The failure of an element access that compiled code checks itself: under
+; --check-prim-bounds the Lir lowering emits the bounds check of indexArray#
+; and its relatives, and calls this when it fails.
+export func @aihc_array_bounds_fail() cc c {
+entry:
+  call @aihc_fail(@aihc_array_bounds_message)
+  trap "boxed-array index is out of bounds"
+}
+
+data @aihc_array_copy_message align 1 = {
+  bytes "boxed-array copy range is invalid", zero 1
+}
+
+; The address of the run of %count elements at %offset, after one check that
+; the run lies inside the array. aihc_array_length rejects a value that is
+; not an array. A negative offset or count is a huge unsigned one, so the
+; unsigned comparisons reject both, and no sum overflows.
+func @aihc_array_run(%array: ptr, %offset: i64, %count: i64) -> ptr {
+entry:
+  %length = call @aihc_array_length(%array)
+  %past_end = gt.u i64 %offset, %length
+  %remaining = sub i64 %length, %offset
+  %too_long = gt.u i64 %count, %remaining
+  %invalid = or i1 %past_end, %too_long
+  br %invalid, out_of_bounds, run
+
+out_of_bounds:
+  call @aihc_fail(@aihc_array_copy_message)
+  trap "boxed-array copy range is invalid"
+
+run:
+  %bytes = mul i64 %offset, 8
+  %slot = ptr.add %array, %bytes
+  %address = ptr.add %slot, 16
+  return %address
+}
+
+; Copy %count elements from one array to another. Each run is checked once
+; against its own array, and the move is one memmove, which leaves the
+; overlap intact when the source and the target are the same array. With
+; several capabilities, a copy into a global array is an escape, and the
+; runtime copies with the promotion of each element. The result is then one
+; when a promotion needs a collection: the caller collects at its store
+; safepoint and copies again.
+export func @aihc_array_copy(%capability: ptr, %source: ptr, %source_offset: i64, %target: ptr, %target_offset: i64, %count: i64) -> i64 cc c {
+entry:
+  %escaping = call @aihc_array_copy_escaping(%capability, %source, %source_offset, %target, %target_offset, %count)
+  switch i64 %escaping {
+    0 -> plain
+    1 -> done
+    default -> collect
+  }
+
+done:
+  return 0
+
+collect:
+  return 1
+
+plain:
+  ; The copy stores pointers into the target, which can be old. The run
+  ; tells the runtime which cards of a large target the copy touches.
+  call @aihc_write_barrier_range(%capability, %target, %target_offset, %count)
+  %from = call @aihc_array_run(%source, %source_offset, %count)
+  %to = call @aihc_array_run(%target, %target_offset, %count)
+  %bytes = mul i64 %count, 8
+  call @aihc_memory_move(%to, %from, %bytes)
+  return 0
+}
+
+; A fresh array holding the %count elements that start at %offset. Freezing a
+; run, thawing one, and cloning one all land here: the three differ only in
+; the type their caller gives the result.
+export func @aihc_array_clone(%capability: ptr, %source: ptr, %offset: i64, %count: i64) -> ptr cc c {
+entry:
+  %words = call @aihc_array_words(%count)
+  %memory = call @aihc_gc_allocate(%capability, %words)
+  %clone = call @aihc_array_initialize_clone(%capability, %memory, %source, %offset, %count)
+  return %clone
+}
+
+export func @aihc_array_clone_frozen(%capability: ptr, %source: ptr, %offset: i64, %count: i64) -> ptr cc c {
+entry:
+  %clone = call @aihc_array_clone(%capability, %source, %offset, %count)
+  %header = ptr.to_int @aihc_frozen_array_info
+  store i64 %header, [%clone] align 8
+  return %clone
+}
+
+; Drop the tail of a mutable array. The length lives in the object, and the
+; collector reaches the elements from it, so the dropped slots stop being
+; roots as soon as the length changes. The heap walks compute the words of
+; the object from the length. The dropped slots become zero, which a heap
+; walk skips. Otherwise a walk reads an old element as the header of an
+; object. The zeros are written before the new length, and a release store
+; publishes the length. In a profile build, the era word follows the last
+; element. It moves to the new end, and the old era word becomes zero.
+export func @aihc_array_shrink(%array: ptr, %count: i64) -> i64 cc c {
+entry:
+  %length = call @aihc_array_length(%array)
+  %negative = lt.s i64 %count, 0
+  %past_end = gt.u i64 %count, %length
+  %invalid = or i1 %negative, %past_end
+  br %invalid, invalid_size, shrink
+
+invalid_size:
+  call @aihc_fail(@aihc_array_size_message)
+  trap "boxed-array size is invalid"
+
+shrink:
+  %kept = mul i64 %count, 8
+  %tail = ptr.add %array, %kept
+  %dropped = sub i64 %length, %count
+  %freed = mul i64 %dropped, 8
+  %elements = ptr.add %tail, 16
+  %old_end = ptr.add %elements, %freed
+  %has_era = ne i64 @AIHC_ERA_WORDS, 0
+  br %has_era, move_era, clear
+
+move_era:
+  %era = load i64 [%old_end] align 8
+  call @aihc_memory_set(%elements, 0, %freed)
+  store i64 0, [%old_end] align 8
+  store i64 %era, [%elements] align 8
+  jump publish
+
+clear:
+  call @aihc_memory_set(%elements, 0, %freed)
+  jump publish
+
+publish:
+  store.atomic release i64 %count, [%array + 8]
+  return 0
+}
+
+; A mutable array of %count elements holding the prefix of %array that fits,
+; with %initial in any slot beyond the old length.
+export func @aihc_array_resize(%capability: ptr, %array: ptr, %count: i64, %initial: i64) -> ptr cc c {
+entry:
+  %words = call @aihc_array_words(%count)
+  %memory = call @aihc_gc_allocate(%capability, %words)
+  %resized = call @aihc_array_initialize_resize(%capability, %memory, %array, %count, %initial)
+  return %resized
+}
+
+; Initialize a clone in memory returned by dynamic allocation.
+export func @aihc_array_initialize_clone(%capability: ptr, %memory: ptr, %source: ptr, %offset: i64, %count: i64) -> ptr cc c {
+entry:
+  %clone = call @aihc_array_initialize(%memory, %count, 0)
+  %ignored = call @aihc_array_copy(%capability, %source, %offset, %clone, 0, %count)
+  return %clone
+}
+
+export func @aihc_array_initialize_frozen_clone(%capability: ptr, %memory: ptr, %source: ptr, %offset: i64, %count: i64) -> ptr cc c {
+entry:
+  %clone = call @aihc_array_initialize_clone(%capability, %memory, %source, %offset, %count)
+  %header = ptr.to_int @aihc_frozen_array_info
+  store i64 %header, [%clone] align 8
+  return %clone
+}
+
+; Initialize a resized array without a second allocation.
+export func @aihc_array_initialize_resize(%capability: ptr, %memory: ptr, %array: ptr, %count: i64, %initial: i64) -> ptr cc c {
+entry:
+  %length = call @aihc_array_length(%array)
+  %shorter = lt.u i64 %count, %length
+  %kept = select i64 %shorter, %count, %length
+  %resized = call @aihc_array_initialize(%memory, %count, %initial)
+  %ignored = call @aihc_array_copy(%capability, %array, 0, %resized, 0, %kept)
+  return %resized
+}

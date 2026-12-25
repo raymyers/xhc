@@ -1,0 +1,18 @@
+extensions:
+- GADTs
+- TypeOperators
+modules:
+- |
+  module Test where
+  data Flag = Off | On
+  keep :: (a ~ a) => a -> a
+  keep x = x
+  result = keep On
+expression: result
+output: |
+  On
+status: pass
+reason: Reflexive equality needs no external evidence.
+
+evaluators:
+- grin

@@ -1,0 +1,17 @@
+annotated:
+- |-
+  module Test where
+  data Void
+       └─ type: Type
+  type X = (# (# #), Void #)
+       └─ type: GHC.Types.TYPE ('GHC.Types.TupleRep ('GHC.Types.: ('GHC.Types.TupleRep 'GHC.Types.[]) ('GHC.Types.: ('GHC.Types.BoxedRep 'GHC.Types.Lifted) 'GHC.Types.[])))
+extensions:
+- UnboxedTuples
+modules:
+- |
+  module Test where
+  data Void
+  type X = (# (# #), Void #)
+reason: preserves nested tuple and lifted field runtime representations in an inferred
+  synonym kind
+status: pass

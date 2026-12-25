@@ -1,0 +1,104 @@
+extensions:
+  - DataKinds
+  - GADTs
+  - KindSignatures
+  - PolyKinds
+  - TypeFamilies
+  - UndecidableInstances
+modules:
+  - |
+    {-# LANGUAGE DataKinds, GADTs, KindSignatures, PolyKinds, TypeFamilies, UndecidableInstances #-}
+    module Test where
+    import GHC.Types (Type)
+    data N = Z | S N
+    data Proxy (a :: k) = Proxy
+    data Pair a b = Pair a b
+    data family Param (n :: N) (a :: k) :: k
+
+    -- The axiom names the kind of @a@ only in the kinds of @t@ and @a@.
+    type family Indexed (t :: k) (i :: N) :: k where
+      Indexed (t a) i = Indexed t ('S i) (Param i a)
+      Indexed t _ = t
+
+    indexed :: Proxy (Indexed (Pair Int Bool) 'Z) -> Proxy (Pair (Param ('S 'Z) Int) (Param 'Z Bool))
+    indexed proxy = proxy
+
+    -- The coercion applies @Param@ at a function kind to one more argument.
+    data Int = Int
+    data Bool = False | True
+    applied :: (f ~ g) => Proxy (Param 'Z f Int) -> Proxy (Param 'Z g Int)
+    applied proxy = proxy
+
+    -- The kind argument of a poly-kinded constructor is not a type argument:
+    -- @Indexed (t a)@ does not match @Box k@, and the second equation applies.
+    data Box (f :: k -> Type) = Box
+    boxed :: Proxy (Indexed (Box f) 'Z) -> Proxy (Box (Param 'Z f))
+    boxed proxy = proxy
+expected: |-
+  scope 1 = "" Test
+  scope 2 = "aihc-prim" GHC.Types
+
+  import headers
+    constructors [2.cLifted, 2.cUnlifted] 2.tLevity :: sType;
+    2.sLiftedRep :: tRuntimeRep;
+    constructors [2.cVecRep, 2.cTupleRep, 2.cSumRep, 2.cBoxedRep, 2.cIntRep, 2.cInt8Rep, 2.cInt16Rep, 2.cInt32Rep, 2.cInt64Rep, 2.cWordRep, 2.cWord8Rep, 2.cWord16Rep, 2.cWord32Rep, 2.cWord64Rep, 2.cAddrRep, 2.cFloatRep, 2.cDoubleRep] 2.tRuntimeRep :: sType;
+    2.tTYPE :: ∀(rep : tRuntimeRep). sType;
+    2.sType :: sType;
+    constructors [2.c[], 2.c:] 2.t[] :: ∀(a : sType). sType;
+    2.cBoxedRep :: tLevity → tRuntimeRep;
+    2.cLifted :: tLevity;
+    2.cTupleRep :: t[] tRuntimeRep → tRuntimeRep;
+    2.c[] :: ∀(a : sType). t[] a
+
+  import synonyms
+    2.sLiftedRep = cBoxedRep cLifted;
+    2.sType = tTYPE sLiftedRep
+
+  pub type 1.tN :: sType {
+    pub 1.cZ :: tN;
+    pub 1.cS :: tN → tN
+  }
+
+  pub type 1.tProxy (k : sType) (a : k) :: sType {
+    pub 1.cProxy :: ∀(k : sType) (a : k). tProxy k a
+  }
+
+  pub type 1.tPair (a : sType) (b : sType) :: sType {
+    pub 1.cPair :: ∀(a : sType) (b : sType). a → b → tPair a b
+  }
+
+  pub type 1.tParam (k : sType) (n : tN) (a : k) :: k @N @N @N {}
+
+  pub type 1.tIndexed (k : sType) (t : k) (i : tN) :: k @N @N @N {}
+
+  axiom 1.$ax$Indexed$17 (k0 : sType) (k1 : sType) (i : tN) (t : k0 → k1) (a : k0) : tIndexed k1 (t a) i ~N tIndexed (k0 → k1) t (cS i) (tParam k0 i a)
+
+  axiom 1.$ax$Indexed$18 (k0 : sType) (_ : tN) (t : k0) : tIndexed k0 t _ ~N t
+
+  pub type 1.tInt :: sType {
+    pub 1.cInt :: tInt
+  }
+
+  pub type 1.tBool :: sType {
+    pub 1.cFalse :: tBool;
+    pub 1.cTrue :: tBool
+  }
+
+  pub type 1.tBox (k : sType) (f : k → sType) :: sType {
+    pub 1.cBox :: ∀(k : sType) (f : k → sType). tBox k f
+  }
+
+  pub val 1.vindexed :: tProxy sType (tIndexed sType (tPair tInt tBool) cZ) → tProxy sType (tPair (tParam sType (cS cZ) tInt) (tParam sType cZ tBool))
+    = λ(x : tProxy sType (tIndexed sType (tPair tInt tBool) cZ)).
+      x
+
+  pub val 1.vapplied :: ∀(k0 : sType) (f : sType → k0) (g : sType → k0). FUN @(cTupleRep (c[] tRuntimeRep)) @sLiftedRep (f ~ g) (tProxy k0 (tParam (sType → k0) cZ f tInt) → tProxy k0 (tParam (sType → k0) cZ g tInt))
+    = Λ(k0 : sType) (f : sType → k0) (g : sType → k0). λ($co : f ~ g) (x : tProxy k0 (tParam (sType → k0) cZ f tInt)).
+      x ▷ tycon-co tProxy (refl k0) (tycon-co tParam (refl (sType → k0)) (refl cZ) ($co) (refl tInt))
+
+  pub val 1.vboxed :: ∀(k0 : sType) (f : k0 → sType). tProxy sType (tIndexed sType (tBox k0 f) cZ) → tProxy sType (tBox k0 (tParam (k0 → sType) cZ f))
+    = Λ(k0 : sType) (f : k0 → sType). λ(x : tProxy sType (tIndexed sType (tBox k0 f) cZ)).
+      x
+status: pass
+reason: A family axiom binds a kind variable from the kinds of its other binders, and a
+  type constructor coercion applies a family at a function result kind to more arguments.

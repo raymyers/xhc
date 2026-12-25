@@ -1,0 +1,77 @@
+---
+extensions: []
+modules:
+- |
+  module Test (run) where
+  import GHC.Types (Bool (..))
+
+  class Pick a where
+    pick :: a -> a -> a
+
+  instance Pick Bool where
+    pick a b = case a of
+      True -> b
+      False -> a
+
+  choose :: Pick a => a -> a -> a -> a
+  choose x y z = pick (pick x y) (pick y z)
+
+  run :: Bool -> Bool -> Bool -> Bool
+  run x y z = choose x y z
+passes:
+- inline:
+    policy: grow
+    value-growth: 0
+    value-slack: 0
+    requested-site-limit: 0
+expected: |-
+  scope 1 = "" Test
+  scope 2 = "aihc-prim" GHC.Types
+
+  import headers
+    constructors [2.cFalse, 2.cTrue] 2.tBool :: sType;
+    constructors [2.cLifted, 2.cUnlifted] 2.tLevity :: sType;
+    2.sLiftedRep :: tRuntimeRep;
+    constructors [2.cVecRep, 2.cTupleRep, 2.cSumRep, 2.cBoxedRep, 2.cIntRep, 2.cInt8Rep, 2.cInt16Rep, 2.cInt32Rep, 2.cInt64Rep, 2.cWordRep, 2.cWord8Rep, 2.cWord16Rep, 2.cWord32Rep, 2.cWord64Rep, 2.cAddrRep, 2.cFloatRep, 2.cDoubleRep] 2.tRuntimeRep :: sType;
+    2.tTYPE :: ∀(rep : tRuntimeRep). sType;
+    2.sType :: sType;
+    2.cBoxedRep :: tLevity → tRuntimeRep;
+    2.cFalse :: tBool;
+    2.cLifted :: tLevity;
+    2.cTrue :: tBool
+
+  import synonyms
+    2.sLiftedRep = cBoxedRep cLifted;
+    2.sType = tTYPE sLiftedRep
+
+  type 1.t$Dict$Pick (a : sType) :: sType {}
+
+  axiom 1.$ax$Dict$Pick (a : sType) : t$Dict$Pick a ~R a → a → a
+
+  pub val 1.v$fPickBool :: t$Dict$Pick tBool
+    = v$fPickBool$cpick ▷ sym (axiom-co $ax$Dict$Pick @tBool)
+
+  val 1.v$fPickBool$cpick :: tBool → tBool → tBool
+    = λ(x : tBool) (y : tBool).
+      case x of {
+        cTrue →
+          y;
+        cFalse →
+          x
+      }
+
+  pub val 1.vrun :: tBool → tBool → tBool → tBool
+    = λ(x : tBool) (y : tBool) (z : tBool).
+      v$fPickBool$cpick (case x of {
+        cTrue →
+          y;
+        cFalse →
+          x
+      }) (case y of {
+        cTrue →
+          z;
+        cFalse →
+          y
+      })
+status: pass
+reason: A call that gives a known dictionary to an overloaded callee within the callee limit reduces, because the callee selects its methods from the dictionary. The site is free of the allowance within the site limit.

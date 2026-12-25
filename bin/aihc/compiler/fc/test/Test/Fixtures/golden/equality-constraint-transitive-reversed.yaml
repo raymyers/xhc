@@ -1,0 +1,12 @@
+extensions:
+- GADTs
+- TypeOperators
+modules:
+- |
+  module Test where
+  data Flag = Off | On
+  cast :: (b ~ c, a ~ b) => a -> b -> c
+  cast x _ = x
+  result = cast On Off :: Flag
+status: pass
+reason: Two given equalities form a transitive proof.

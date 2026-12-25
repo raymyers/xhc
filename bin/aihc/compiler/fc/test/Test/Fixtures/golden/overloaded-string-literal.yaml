@@ -1,0 +1,63 @@
+---
+extensions:
+- OverloadedStrings
+modules:
+- |
+  {-# LANGUAGE OverloadedStrings #-}
+  module Test where
+
+  import GHC.Prim.Base (String)
+  import GHC.Prim.String (IsString (..))
+
+  newtype Name = Name String
+
+  instance IsString Name where
+    fromString = Name
+
+  greeting :: Name
+  greeting = "hi"
+expected: |-
+  scope 1 = "" Test
+  scope 2 = "aihc-prim" GHC.CString
+  scope 3 = "aihc-prim" GHC.Prim
+  scope 4 = "aihc-prim" GHC.Prim.String
+  scope 5 = "aihc-prim" GHC.Types
+
+  import headers
+    4.t$Dict$IsString :: ∀(a : sType). sType;
+    3.tAddr# :: tTYPE cAddrRep;
+    constructors [5.cC#] 5.tChar :: sType;
+    constructors [5.cLifted, 5.cUnlifted] 5.tLevity :: sType;
+    5.sLiftedRep :: tRuntimeRep;
+    constructors [5.cVecRep, 5.cTupleRep, 5.cSumRep, 5.cBoxedRep, 5.cIntRep, 5.cInt8Rep, 5.cInt16Rep, 5.cInt32Rep, 5.cInt64Rep, 5.cWordRep, 5.cWord8Rep, 5.cWord16Rep, 5.cWord32Rep, 5.cWord64Rep, 5.cAddrRep, 5.cFloatRep, 5.cDoubleRep] 5.tRuntimeRep :: sType;
+    5.tTYPE :: ∀(rep : tRuntimeRep). sType;
+    5.sType :: sType;
+    constructors [5.c[], 5.c:] 5.t[] :: ∀(a : sType). sType;
+    5.cAddrRep :: tRuntimeRep;
+    5.cBoxedRep :: tLevity → tRuntimeRep;
+    5.cLifted :: tLevity;
+    4.vfromString :: ∀(a : sType). t$Dict$IsString a → t[] tChar → a;
+    2.vunpackCString# :: FUN @cAddrRep @sLiftedRep tAddr# (t[] tChar)
+
+  import synonyms
+    5.sLiftedRep = cBoxedRep cLifted;
+    5.sType = tTYPE sLiftedRep
+
+  import axioms
+    4.$ax$Dict$IsString (a : sType) : t$Dict$IsString a ~R t[] tChar → a
+
+  pub type 1.tName :: sType {}
+
+  axiom 1.$ax$Name : tName ~R t[] tChar
+
+  pub val 1.v$fIsStringName :: t$Dict$IsString tName
+    = v$fIsStringName$cfromString ▷ sym (axiom-co $ax$Dict$IsString @tName)
+
+  val 1.v$fIsStringName$cfromString :: t[] tChar → tName
+    = λ(_newtype : t[] tChar).
+      _newtype ▷ sym (axiom-co $ax$Name)
+
+  pub val 1.vgreeting :: tName
+    = vfromString @tName v$fIsStringName (vunpackCString# lit ("hi"#cAddrRep) :: tAddr#)
+status: pass
+reason: OverloadedStrings applies the resolved fromString to the ordinary string literal.

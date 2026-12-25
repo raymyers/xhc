@@ -1,0 +1,91 @@
+---
+extensions: []
+modules:
+- |
+  module Test (first, second, third) where
+  import GHC.Types (Bool (..))
+
+  once :: Bool -> Bool -> Bool
+  once x w = case x of
+    True -> case w of
+      True -> False
+      False -> True
+    False -> case w of
+      True -> True
+      False -> False
+
+  first :: Bool -> Bool -> Bool
+  first y v = once y v
+
+  helper :: Bool -> Bool
+  helper x = case x of
+    True -> False
+    False -> True
+
+  second :: Bool -> Bool -> Bool
+  second z v = helper (first z v)
+
+  third :: Bool -> Bool
+  third w = helper w
+passes:
+- inline:
+    policy: grow
+    rounds: 1
+expected: |-
+  scope 1 = "" Test
+  scope 2 = "aihc-prim" GHC.Types
+
+  import headers
+    constructors [2.cFalse, 2.cTrue] 2.tBool :: sType;
+    constructors [2.cLifted, 2.cUnlifted] 2.tLevity :: sType;
+    2.sLiftedRep :: tRuntimeRep;
+    constructors [2.cVecRep, 2.cTupleRep, 2.cSumRep, 2.cBoxedRep, 2.cIntRep, 2.cInt8Rep, 2.cInt16Rep, 2.cInt32Rep, 2.cInt64Rep, 2.cWordRep, 2.cWord8Rep, 2.cWord16Rep, 2.cWord32Rep, 2.cWord64Rep, 2.cAddrRep, 2.cFloatRep, 2.cDoubleRep] 2.tRuntimeRep :: sType;
+    2.tTYPE :: ∀(rep : tRuntimeRep). sType;
+    2.sType :: sType;
+    2.cBoxedRep :: tLevity → tRuntimeRep;
+    2.cFalse :: tBool;
+    2.cLifted :: tLevity;
+    2.cTrue :: tBool
+
+  import synonyms
+    2.sLiftedRep = cBoxedRep cLifted;
+    2.sType = tTYPE sLiftedRep
+
+  pub val 1.vfirst :: tBool → tBool → tBool
+    = λ(x : tBool) (y : tBool).
+      case x of {
+        cTrue →
+          case y of {
+            cTrue →
+              cFalse;
+            cFalse →
+              cTrue
+          };
+        cFalse →
+          y
+      }
+
+  pub val 1.vsecond :: tBool → tBool → tBool
+    = λ(x : tBool) (y : tBool).
+      case x of {
+        cTrue →
+          y;
+        cFalse →
+          case y of {
+            cTrue →
+              cFalse;
+            cFalse →
+              cTrue
+          }
+      }
+
+  pub val 1.vthird :: tBool → tBool
+    = λ(x : tBool).
+      case x of {
+        cTrue →
+          cFalse;
+        cFalse →
+          cTrue
+      }
+status: pass
+reason: A value with one use moves to that use in the first round and is dead from then on, although its body is only dropped at the end of the round. Its references count for nothing, so a value it was the last other user of is still copied at every live use and dropped in the same round.
