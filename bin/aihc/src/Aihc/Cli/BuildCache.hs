@@ -68,7 +68,6 @@ import Control.Concurrent.Async (mapConcurrently, mapConcurrently_)
 import Control.Concurrent.MVar (MVar, modifyMVar, newMVar)
 import Control.Concurrent.QSem (QSem, newQSem, signalQSem, waitQSem)
 import Control.Concurrent.STM (TVar, atomically, modifyTVar', newTVarIO, readTVar, retry)
-import Aihc.PackagePlan.Toml (Value (..), parseToml)
 import Control.Exception (IOException, SomeAsyncException, SomeException, bracket, bracket_, displayException, evaluate, finally, fromException, onException, throwIO, try)
 import Control.Monad (filterM, foldM, forM, forM_, join, unless, void, when)
 import Crypto.Hash.SHA256 qualified as SHA256
@@ -179,53 +178,14 @@ defaultCacheRoot storeRoot = storeRoot </> "cas"
 -- @AIHC_CACHE_DIR@ override the file. An error in the file is an error.
 readCacheSettings :: FilePath -> IO CacheSettings
 readCacheSettings storeRoot = do
-  configDirectory <- getXdgDirectory XdgConfig "aihc"
-  let configPath = configDirectory </> "cache.toml"
-  exists <- doesFileExist configPath
-  table <-
-    if exists
-      then do
-        contents <- TIO.readFile configPath
-        either (\message -> ioError (userError (configPath <> ": " <> message))) pure (parseToml configPath contents)
-      else pure Map.empty
-  let local = case Map.lookup "local" table of
-        Just (Table values) -> values
-        _ -> Map.empty
-  maxSize <- case Map.lookup "max-size" local of
-    Nothing -> pure defaultMaxSize
-    Just (String text) -> either (configError configPath) pure (parseSize (T.unpack text))
-    Just _ -> configError configPath "max-size must be a string, such as \"10GiB\""
-  grace <- case Map.lookup "grace-period" local of
-    Nothing -> pure defaultGracePeriod
-    Just (String text) -> either (configError configPath) pure (parseDuration (T.unpack text))
-    Just _ -> configError configPath "grace-period must be a string, such as \"1h\""
-  configuredPath <- case Map.lookup "path" local of
-    Nothing -> pure Nothing
-    Just (String text) -> Just <$> expandHome (T.unpack text)
-    Just _ -> configError configPath "path must be a string"
-  enabled <- case Map.lookup "enabled" local of
-    Nothing -> pure True
-    Just (Bool value) -> pure value
-    Just _ -> configError configPath "enabled must be true or false"
-  let remoteTable = case Map.lookup "remote" table of
-        Just (Table values) -> values
-        _ -> Map.empty
-  configuredRemote <- case Map.lookup "url" remoteTable of
-    Nothing -> pure Nothing
-    Just (String text) -> pure (Just (T.unpack text))
-    Just _ -> configError configPath "the url of [remote] must be a string"
-  configuredWrite <- case Map.lookup "write" remoteTable of
-    Nothing -> pure False
-    Just (Bool value) -> pure value
-    Just _ -> configError configPath "the write of [remote] must be true or false"
-  configuredPublicUrl <- case Map.lookup "public-url" remoteTable of
-    Nothing -> pure Nothing
-    Just (String text) -> pure (Just (T.unpack text))
-    Just _ -> configError configPath "the public-url of [remote] must be a string"
-  storePackages <- case Map.lookup "store-packages" remoteTable of
-    Nothing -> pure True
-    Just (Bool value) -> pure value
-    Just _ -> configError configPath "the store-packages of [remote] must be true or false"
+  let maxSize = defaultMaxSize
+      grace = defaultGracePeriod
+      configuredPath = Nothing
+      enabled = True
+      configuredRemote = Nothing
+      configuredWrite = False
+      configuredPublicUrl = Nothing
+      storePackages = True
   remoteVariable <- lookupEnv "AIHC_CACHE_REMOTE"
   publicUrlVariable <- lookupEnv "AIHC_CACHE_PUBLIC_URL"
   readOnly <- fmap (map toLower) <$> lookupEnv "AIHC_CACHE_READONLY"

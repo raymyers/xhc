@@ -1,19 +1,25 @@
-# xhc — eXtended Haskell Compiler
+# xhc
 
-`xhc` is an experimental full-tree fork of [aihc](https://github.com/ai-haskell-compiler/aihc) adding first-class dependent types (`-XDependentTypes`, retained `Pi` / `Sigma`, structural totality, and checked source equation reduction).
+`xhc` is a whole-program Haskell compiler driver and core-library distribution for a fork of [aihc](https://github.com/ai-haskell-compiler/aihc), factored into libraries, that adds dependent and cubical types and is built with [Horizon Haskell](https://nixlab.openfp.net/package-sets/haskell/horizon-xhc).
+
+## Packages
+
+- [`xhc-parser`](https://nixlab.openfp.net/xhc/xhc-parser) — Haskell parser with `-XDependentTypes` and `-XCubicalTypes`
+- [`xhc-resolve`](https://nixlab.openfp.net/xhc/xhc-resolve) — Name resolution with value-namespace dependent type resolution
+- [`xhc-tc`](https://nixlab.openfp.net/xhc/xhc-tc) — Bidirectional type checker with `TcExtensionHooks`
+- [`xhc-totality`](https://nixlab.openfp.net/xhc/xhc-totality) — Structural recursion and exhaustiveness totality checker
+- [`xhc-dependent`](https://nixlab.openfp.net/xhc/xhc-dependent) — Dependent Haskell (`-XDependentTypes`) Pi/Sigma checking and checked source equations
+- [`xhc-cubical`](https://nixlab.openfp.net/xhc/xhc-cubical) — Two-level cubical type theory (`-XCubicalTypes`)
+- [`xhc-fc`](https://nixlab.openfp.net/xhc/xhc-fc) — System FC IR, desugaring, and optimization
+- [`xhc-grin`](https://nixlab.openfp.net/xhc/xhc-grin) — Whole-program GRIN IR, lowering, optimization, and GC
+- [`xhc-lir`](https://nixlab.openfp.net/xhc/xhc-lir) — Low-level IR, register allocation, and native lowering
+- [`xhc`](https://nixlab.openfp.net/xhc/xhc) — Compiler CLI driver, package planner, and core libraries
+- [`horizon-xhc`](https://nixlab.openfp.net/package-sets/haskell/horizon-xhc) — Horizon Haskell package set
 
 ## Upstream Tracking
 
 - The `upstream` branch tracks verbatim `aihc` releases (`v1.1.0`, `v1.2.0`, ...) for clean 3-way `git merge` updates.
 - `master` holds `xhc` on top of `upstream`.
-
-## Tracked Seam Issues
-
-- `#1`: `aihc-parser` seam — parse `-XDependentTypes`, `foreach` (retained Pi) and `exists` (retained Sigma)
-- `#2`: `aihc-resolve` seam — resolve lowercase term identifiers inside types in the value namespace under `-XDependentTypes`
-- `#3`: `Aihc.Fc` seam — add `TyDepFun` and checked equation `AxiomDecls` in System FC with 1-line `Aihc.Grin.Lower` erasure
-- `#4`: `Aihc.Tc.Dependent` — bidirectional Pi checking, structural totality, and equation reduction in equality solving
-- `#5`: `aihc-base` seam — compile embedded core libraries with checked source equations enabled
 
 ## Building & Developing
 
@@ -22,6 +28,7 @@
 ```bash
 nix build .#xhc
 nix build .#checks.x86_64-linux.xhc-smoke
+nix build .#checks.x86_64-linux.xhc-dependent-smoke
 ```
 
 ### Cabal
@@ -32,3 +39,8 @@ With GHC, LLVM, and WASI tools on `PATH`:
 cabal build all
 cabal test all
 ```
+
+## Credits & Upstream
+
+- **[aihc](https://github.com/ai-haskell-compiler/aihc)** (`ai-haskell-compiler/aihc`) — base Haskell compiler, System FC, whole-program GRIN, LIR, and native/LLVM/WASM backend pipeline.
+- **[TharkunAB](https://github.com/TharkunAB)** / **[dependent-ghc](https://github.com/TharkunAB/dependent-ghc)** — Dependent Haskell design (`-XDependentTypes`, `foreach`/`exists`, structural totality, and checked source equations).

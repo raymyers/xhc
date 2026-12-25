@@ -1,3 +1,5 @@
+{-# LANGUAGE DependentTypes #-}
+
 -- | Functions for the 'Either' type.
 module GHC.Internal.Data.Either
   ( Either (..),
