@@ -3,10 +3,6 @@ local:
   {
     flake.modules.flake.default = {
       imports = map (name:
-        builtins.getAttr name (local.config.flake.modules.flake)) [
-        "xhc"
-        "xhc-dependent"
-        "xhc-fc"
-      ];
+        builtins.getAttr name (local.config.flake.modules.flake)) [ "xhc" ];
     };
   }

@@ -50,7 +50,7 @@ local:
     in
     {
       horizon.checks.cabal.package = pkgs.cabal-install;
-      horizon.overlay.basePackages = local.inputs.horizon-core.legacyPackages.${system};
+      horizon.overlay.basePackages = local.inputs.horizon-xhc.legacyPackages.${system};
       horizon.overlay.fromPkgs = true;
       horizon.overlay.overlays = [ own ];
 

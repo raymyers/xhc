@@ -1,5 +1,9 @@
 # Revision history for xhc
 
+## 0.5.0.2 -- 2026-12-26
+
+- Normalize Horizon configuration (`role Project`, `horizon-xhc` `snapshots/lts/xhc-0.5.x/1`, `horizon-gen-nix` `0.43.0.0`).
+
 ## 0.5.0.0 -- 2026-12-26
 
 * Restructure `xhc` into a single-package Horizon Haskell application under `xhc/` with `horizon-xhc`, `horizon-flake-parts`, and `nixica`.
