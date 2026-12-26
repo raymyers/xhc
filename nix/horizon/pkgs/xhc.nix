@@ -61,11 +61,11 @@ local:
               , zstd }:
               mkDerivation {
                 pname = "xhc";
-                version = "0.5.0.0";
+                version = "0.5.0.2";
                 src = config.horizon.local.source (local.self) "xhc";
                 passthru = {
                   cabalFile = config.horizon.local.file (local.self) "xhc/xhc.cabal";
-                  cabalSha256 = "e9a940b9cdb509501be55c23133bf2a79c1699939bc26d84ad3929a74529b153";
+                  cabalSha256 = "eabe95cec458261a4387a3277ecc116e56cf93f07660965f4d94ea7b094b8cdf";
                 };
                 isLibrary = true;
                 isExecutable = true;
