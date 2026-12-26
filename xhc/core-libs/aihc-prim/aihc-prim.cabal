@@ -1,0 +1,50 @@
+cabal-version:      3.8
+name:               aihc-prim
+version:            0.13.0
+build-type:         Simple
+license:
+synopsis:           AIHC primitive interfaces and generated runtime data
+extra-source-files: LICENSE.unicode
+
+library
+  exposed-modules:
+    Aihc.Prim.IO
+    Data.Proxy
+    Data.Type.Bool
+    Data.Type.Equality
+    Data.Typeable.Internal
+    GHC.Classes
+    GHC.CString
+    GHC.Debug
+    GHC.Internal.Exception.Context
+    GHC.Internal.Exception.Type
+    GHC.Magic
+    GHC.Magic.Dict
+    GHC.Prim
+    GHC.Prim.Base
+    GHC.Prim.Enum
+    GHC.Prim.Exception
+    GHC.Prim.Ext
+    GHC.Prim.Integer
+    GHC.Prim.IO
+    GHC.Prim.MonadFail
+    GHC.Prim.MonadFix
+    GHC.Prim.Natural
+    GHC.Prim.Num
+    GHC.Prim.Panic
+    GHC.Prim.PtrEq
+    GHC.Prim.Read
+    GHC.Prim.Real
+    GHC.Prim.Show
+    GHC.Prim.String
+    GHC.Prim.Unicode
+    GHC.PrimopWrappers
+    GHC.Tuple
+    GHC.Types
+    Type.Reflection.Internal
+
+  hs-source-dirs:     src
+  build-depends:      aihc-rts ==1.0.2
+  default-extensions: NoImplicitPrelude
+  ghc-options:        -Wall
+  default-language:   GHC2021
