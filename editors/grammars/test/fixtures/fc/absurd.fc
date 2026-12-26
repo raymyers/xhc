@@ -1,3 +1,0 @@
-val 1.vabsurd :: 1.tEmpty 2.→ 1.tResult
- = λ(x : 1.tEmpty).
-  absurd x return (1.tResult)

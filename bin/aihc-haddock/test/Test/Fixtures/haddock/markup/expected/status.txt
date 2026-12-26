@@ -1,2 +1,0 @@
-json: XFAIL table cells are recognised but not parsed yet
-hoogle: PASS
