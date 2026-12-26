@@ -831,4 +831,7 @@ kindScheme :: ConvertEnv -> TyCon -> Either String TypeScheme
 kindScheme env tyCon =
   case ceKindLookup env (tyConKey tyCon) of
     Just scheme -> Right scheme
-    Nothing -> Left ("missing kind scheme for type constructor: " <> T.unpack (tyConName tyCon))
+    Nothing
+      | tyConNamespace tyCon == ResolutionNamespaceTerm ->
+          Right (Scheme [] [] [] (Tc.typeKind (ceKinds env)))
+      | otherwise -> Left ("missing kind scheme for type constructor: " <> T.unpack (tyConName tyCon))

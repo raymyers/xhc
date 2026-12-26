@@ -16,8 +16,20 @@
       url = "git+https://nixlab.openfp.net/xhc/xhc-resolve?ref=refs/tags/0.2.0.0";
       flake = false;
     };
+    xhc-tc-types = {
+      url = "git+https://nixlab.openfp.net/xhc/xhc-tc-types?ref=refs/tags/0.2.2.0";
+      flake = false;
+    };
+    xhc-tc-solve = {
+      url = "git+https://nixlab.openfp.net/xhc/xhc-tc-solve?ref=refs/tags/0.2.1.0";
+      flake = false;
+    };
+    xhc-tc-deriving = {
+      url = "git+https://nixlab.openfp.net/xhc/xhc-tc-deriving?ref=refs/tags/0.2.0.0";
+      flake = false;
+    };
     xhc-tc = {
-      url = "git+https://nixlab.openfp.net/xhc/xhc-tc?ref=refs/tags/0.2.0.0";
+      url = "git+https://nixlab.openfp.net/xhc/xhc-tc?ref=refs/tags/0.2.3.0";
       flake = false;
     };
     xhc-totality = {
@@ -25,7 +37,7 @@
       flake = false;
     };
     xhc-dependent = {
-      url = "git+https://nixlab.openfp.net/xhc/xhc-dependent?ref=refs/tags/0.4.0.0";
+      url = "git+https://nixlab.openfp.net/xhc/xhc-dependent?ref=refs/heads/master";
       flake = false;
     };
     xhc-cubical = {
@@ -36,8 +48,16 @@
       url = "git+https://nixlab.openfp.net/xhc/xhc-fc-syntax?ref=refs/tags/0.2.0.0";
       flake = false;
     };
+    xhc-fc-desugar = {
+      url = "git+https://nixlab.openfp.net/xhc/xhc-fc-desugar?ref=refs/tags/0.2.1.0";
+      flake = false;
+    };
+    xhc-fc-opt = {
+      url = "git+https://nixlab.openfp.net/xhc/xhc-fc-opt?ref=refs/tags/0.2.0.0";
+      flake = false;
+    };
     xhc-fc = {
-      url = "git+https://nixlab.openfp.net/xhc/xhc-fc?ref=refs/tags/0.2.0.0";
+      url = "git+https://nixlab.openfp.net/xhc/xhc-fc?ref=refs/heads/master";
       flake = false;
     };
     xhc-grin-opt = {
@@ -49,7 +69,19 @@
       flake = false;
     };
     xhc-lir = {
-      url = "git+https://nixlab.openfp.net/xhc/xhc-lir?ref=refs/tags/0.4.0.0";
+      url = "git+https://nixlab.openfp.net/xhc/xhc-lir?ref=refs/tags/0.4.1.0";
+      flake = false;
+    };
+    xhc-native = {
+      url = "git+https://nixlab.openfp.net/xhc/xhc-native?ref=refs/tags/0.2.1.0";
+      flake = false;
+    };
+    xhc-backend-llvm = {
+      url = "git+https://nixlab.openfp.net/xhc/xhc-backend-llvm?ref=refs/tags/0.2.1.0";
+      flake = false;
+    };
+    xhc-backend-arm64 = {
+      url = "git+https://nixlab.openfp.net/xhc/xhc-backend-arm64?ref=refs/tags/0.2.1.0";
       flake = false;
     };
   };
@@ -67,15 +99,23 @@
       xhc-syntax,
       xhc-parser,
       xhc-resolve,
+      xhc-tc-types,
+      xhc-tc-solve,
+      xhc-tc-deriving,
       xhc-tc,
       xhc-totality,
       xhc-dependent,
       xhc-cubical,
       xhc-fc-syntax,
+      xhc-fc-desugar,
+      xhc-fc-opt,
       xhc-fc,
       xhc-grin-opt,
       xhc-grin,
       xhc-lir,
+      xhc-native,
+      xhc-backend-llvm,
+      xhc-backend-arm64,
     }:
     let
       system = "x86_64-linux";
@@ -371,7 +411,7 @@
         }
       );
 
-      xhcTcPkg = hlib.dontCheck (
+      xhcTcTypesPkg = hlib.dontCheck (
         hp.callPackage (
           {
             mkDerivation,
@@ -386,9 +426,9 @@
             xhc-resolve,
           }:
           mkDerivation {
-            pname = "xhc-tc";
-            version = "0.2.0.0";
-            src = "${xhc-tc}/xhc-tc";
+            pname = "xhc-tc-types";
+            version = "0.2.1.0";
+            src = "${xhc-tc-types}/xhc-tc-types";
             enableSharedLibraries = false;
             doHaddock = false;
             jailbreak = true;
@@ -411,6 +451,132 @@
         }
       );
 
+      xhcTcSolvePkg = hlib.dontCheck (
+        hp.callPackage (
+          {
+            mkDerivation,
+            base,
+            containers,
+            deepseq,
+            lib,
+            monoidmap,
+            text,
+            transformers,
+            xhc-tc-types,
+          }:
+          mkDerivation {
+            pname = "xhc-tc-solve";
+            version = "0.2.1.0";
+            src = "${xhc-tc-solve}/xhc-tc-solve";
+            enableSharedLibraries = false;
+            doHaddock = false;
+            jailbreak = true;
+            libraryHaskellDepends = [
+              base
+              containers
+              deepseq
+              monoidmap
+              text
+              transformers
+              xhc-tc-types
+            ];
+            license = lib.licenses.unlicense;
+          }
+        ) {
+          inherit monoidmap;
+          xhc-tc-types = xhcTcTypesPkg;
+        }
+      );
+
+      xhcTcDerivingPkg = hlib.dontCheck (
+        hp.callPackage (
+          {
+            mkDerivation,
+            base,
+            containers,
+            deepseq,
+            lib,
+            monoidmap,
+            text,
+            transformers,
+            xhc-tc-solve,
+            xhc-tc-types,
+          }:
+          mkDerivation {
+            pname = "xhc-tc-deriving";
+            version = "0.2.0.0";
+            src = "${xhc-tc-deriving}/xhc-tc-deriving";
+            enableSharedLibraries = false;
+            doHaddock = false;
+            jailbreak = true;
+            libraryHaskellDepends = [
+              base
+              containers
+              deepseq
+              monoidmap
+              text
+              transformers
+              xhc-tc-solve
+              xhc-tc-types
+            ];
+            license = lib.licenses.unlicense;
+          }
+        ) {
+          inherit monoidmap;
+          xhc-tc-types = xhcTcTypesPkg;
+          xhc-tc-solve = xhcTcSolvePkg;
+        }
+      );
+
+      xhcTcPkg = hlib.dontCheck (
+        hp.callPackage (
+          {
+            mkDerivation,
+            base,
+            containers,
+            deepseq,
+            lib,
+            monoidmap,
+            text,
+            transformers,
+            xhc-parser,
+            xhc-resolve,
+            xhc-tc-deriving,
+            xhc-tc-solve,
+            xhc-tc-types,
+          }:
+          mkDerivation {
+            pname = "xhc-tc";
+            version = "0.2.1.0";
+            src = "${xhc-tc}/xhc-tc";
+            enableSharedLibraries = false;
+            doHaddock = false;
+            jailbreak = true;
+            libraryHaskellDepends = [
+              base
+              containers
+              deepseq
+              monoidmap
+              text
+              transformers
+              xhc-parser
+              xhc-resolve
+              xhc-tc-deriving
+              xhc-tc-solve
+              xhc-tc-types
+            ];
+            license = lib.licenses.unlicense;
+          }
+        ) {
+          inherit monoidmap;
+          xhc-parser = xhcParserPkg;
+          xhc-resolve = xhcResolvePkg;
+          xhc-tc-types = xhcTcTypesPkg;
+          xhc-tc-solve = xhcTcSolvePkg;
+          xhc-tc-deriving = xhcTcDerivingPkg;
+        }
+      );
+
       xhcDependentPkg = hlib.dontCheck (
         hp.callPackage (
           {
@@ -424,7 +590,7 @@
           }:
           mkDerivation {
             pname = "xhc-dependent";
-            version = "0.4.0.0";
+            version = "0.4.2.0";
             src = "${xhc-dependent}/xhc-dependent";
             enableSharedLibraries = false;
             doHaddock = false;
@@ -444,30 +610,103 @@
         }
       );
 
+      xhcFcDesugarPkg = hlib.dontCheck (
+        hp.callPackage (
+          {
+            mkDerivation,
+            base,
+            bytestring,
+            containers,
+            lib,
+            text,
+            transformers,
+            xhc-fc-syntax,
+            xhc-parser,
+            xhc-resolve,
+            xhc-tc,
+          }:
+          mkDerivation {
+            pname = "xhc-fc-desugar";
+            version = "0.2.1.0";
+            src = "${xhc-fc-desugar}/xhc-fc-desugar";
+            enableSharedLibraries = false;
+            doHaddock = false;
+            jailbreak = true;
+            libraryHaskellDepends = [
+              base
+              bytestring
+              containers
+              text
+              transformers
+              xhc-fc-syntax
+              xhc-parser
+              xhc-resolve
+              xhc-tc
+            ];
+            license = lib.licenses.unlicense;
+          }
+        ) {
+          xhc-fc-syntax = xhcFcSyntaxPkg;
+          xhc-parser = xhcParserPkg;
+          xhc-resolve = xhcResolvePkg;
+          xhc-tc = xhcTcPkg;
+        }
+      );
+
+      xhcFcOptPkg = hlib.dontCheck (
+        hp.callPackage (
+          {
+            mkDerivation,
+            base,
+            bytestring,
+            containers,
+            deepseq,
+            lib,
+            monoidmap,
+            text,
+            transformers,
+            xhc-fc-syntax,
+            xhc-resolve,
+            xhc-tc,
+          }:
+          mkDerivation {
+            pname = "xhc-fc-opt";
+            version = "0.2.0.0";
+            src = "${xhc-fc-opt}/xhc-fc-opt";
+            enableSharedLibraries = false;
+            doHaddock = false;
+            jailbreak = true;
+            libraryHaskellDepends = [
+              base
+              bytestring
+              containers
+              deepseq
+              monoidmap
+              text
+              transformers
+              xhc-fc-syntax
+              xhc-resolve
+              xhc-tc
+            ];
+            license = lib.licenses.unlicense;
+          }
+        ) {
+          inherit monoidmap;
+          xhc-fc-syntax = xhcFcSyntaxPkg;
+          xhc-resolve = xhcResolvePkg;
+          xhc-tc = xhcTcPkg;
+        }
+      );
+
       xhcFcPkg = hlib.dontCheck (
         hp.callPackage (
           {
             mkDerivation,
-            array,
-            async,
             base,
-            binary,
-            bytestring,
-            containers,
-            deepseq,
-            directory,
-            filepath,
             lib,
-            megaparsec,
-            monoidmap,
-            prettyprinter,
-            stm,
-            text,
-            transformers,
-            vector,
-            xhc-parser,
-            xhc-resolve,
-            xhc-tc,
+            xhc-fc-desugar,
+            xhc-fc-opt,
+            xhc-fc-syntax,
           }:
           mkDerivation {
             pname = "xhc-fc";
@@ -477,33 +716,17 @@
             doHaddock = false;
             jailbreak = true;
             libraryHaskellDepends = [
-              array
-              async
               base
-              binary
-              bytestring
-              containers
-              deepseq
-              directory
-              filepath
-              megaparsec
-              monoidmap
-              prettyprinter
-              stm
-              text
-              transformers
-              vector
-              xhc-parser
-              xhc-resolve
-              xhc-tc
+              xhc-fc-desugar
+              xhc-fc-opt
+              xhc-fc-syntax
             ];
             license = lib.licenses.unlicense;
           }
         ) {
-          inherit monoidmap;
-          xhc-parser = xhcParserPkg;
-          xhc-resolve = xhcResolvePkg;
-          xhc-tc = xhcTcPkg;
+          xhc-fc-syntax = xhcFcSyntaxPkg;
+          xhc-fc-desugar = xhcFcDesugarPkg;
+          xhc-fc-opt = xhcFcOptPkg;
         }
       );
 
@@ -716,7 +939,7 @@
           }:
           mkDerivation {
             pname = "xhc-lir";
-            version = "0.4.0.0";
+            version = "0.4.1.0";
             src = "${xhc-lir}/xhc-lir";
             jailbreak = true;
             enableSharedLibraries = false;
@@ -746,6 +969,132 @@
           inherit monoidmap;
           xhc-fc = xhcFcPkg;
           xhc-grin = xhcGrinPkg;
+        }
+      );
+
+      xhcNativePkg = hlib.dontCheck (
+        hp.callPackage (
+          {
+            mkDerivation,
+            array,
+            base,
+            binary,
+            bytestring,
+            containers,
+            directory,
+            filepath,
+            lib,
+            monoidmap,
+            primitive,
+            text,
+            transformers,
+            vector,
+            xhc-lir,
+          }:
+          mkDerivation {
+            pname = "xhc-native";
+            version = "0.2.1.0";
+            src = "${xhc-native}/xhc-native";
+            jailbreak = true;
+            enableSharedLibraries = false;
+            doHaddock = false;
+            libraryHaskellDepends = [
+              array
+              base
+              binary
+              bytestring
+              containers
+              directory
+              filepath
+              monoidmap
+              primitive
+              text
+              transformers
+              vector
+              xhc-lir
+            ];
+            license = lib.licenses.unlicense;
+          }
+        ) {
+          inherit monoidmap;
+          xhc-lir = xhcLirPkg;
+        }
+      );
+
+      xhcBackendLlvmPkg = hlib.dontCheck (
+        hp.callPackage (
+          {
+            mkDerivation,
+            base,
+            bytestring,
+            containers,
+            lib,
+            monoidmap,
+            text,
+            transformers,
+            xhc-lir,
+          }:
+          mkDerivation {
+            pname = "xhc-backend-llvm";
+            version = "0.2.1.0";
+            src = "${xhc-backend-llvm}/xhc-backend-llvm";
+            jailbreak = true;
+            enableSharedLibraries = false;
+            doHaddock = false;
+            libraryHaskellDepends = [
+              base
+              bytestring
+              containers
+              monoidmap
+              text
+              transformers
+              xhc-lir
+            ];
+            license = lib.licenses.unlicense;
+          }
+        ) {
+          inherit monoidmap;
+          xhc-lir = xhcLirPkg;
+        }
+      );
+
+      xhcBackendArm64Pkg = hlib.dontCheck (
+        hp.callPackage (
+          {
+            mkDerivation,
+            base,
+            bytestring,
+            containers,
+            lib,
+            monoidmap,
+            text,
+            transformers,
+            xhc-lir,
+            xhc-native,
+          }:
+          mkDerivation {
+            pname = "xhc-backend-arm64";
+            version = "0.2.1.0";
+            src = "${xhc-backend-arm64}/xhc-backend-arm64";
+            jailbreak = true;
+            enableSharedLibraries = false;
+            doHaddock = false;
+            libraryHaskellDepends = [
+              base
+              bytestring
+              containers
+              monoidmap
+              text
+              transformers
+              xhc-lir
+              xhc-native
+            ];
+            license = lib.licenses.unlicense;
+          }
+        ) {
+          inherit monoidmap;
+          xhc-lir = xhcLirPkg;
+          xhc-native = xhcNativePkg;
         }
       );
 
@@ -791,6 +1140,9 @@
             xhc-fc,
             xhc-grin,
             xhc-lir,
+            xhc-native,
+            xhc-backend-llvm,
+            xhc-backend-arm64,
             xhc-parser,
             xhc-resolve,
             xhc-tc,
@@ -800,7 +1152,7 @@
           }:
           mkDerivation {
             pname = "aihc";
-            version = "0.4.0.0";
+            version = "0.4.1.0";
             src = ./.;
             postUnpack = ''
               sourceRoot="$sourceRoot/bin/aihc"
@@ -813,6 +1165,7 @@
               "-f-fuzz"
             ];
             enableSharedLibraries = false;
+            enableLibraryProfiling = false;
             doHaddock = false;
             jailbreak = true;
             libraryHaskellDepends = [
@@ -852,6 +1205,9 @@
               xhc-fc
               xhc-grin
               xhc-lir
+              xhc-native
+              xhc-backend-llvm
+              xhc-backend-arm64
               xhc-parser
               xhc-resolve
               xhc-tc
@@ -877,6 +1233,9 @@
           xhc-fc = xhcFcPkg;
           xhc-grin = xhcGrinPkg;
           xhc-lir = xhcLirPkg;
+          xhc-native = xhcNativePkg;
+          xhc-backend-llvm = xhcBackendLlvmPkg;
+          xhc-backend-arm64 = xhcBackendArm64Pkg;
         }
         )
       );
@@ -1039,6 +1398,132 @@
           xhc build -O1 --keep-grin Main.hs --output selfhost-bin
           actual="$(./selfhost-bin)"
           test "$actual" = "xhc 0.4.0.0 self-host ok"
+
+          touch "$out"
+        '';
+
+        xhc-nixlab-dependent-smoke = pkgs.runCommand "xhc-nixlab-dependent-smoke" { nativeBuildInputs = [ xhc ]; } ''
+          set -euo pipefail
+          export HOME="$TMPDIR"
+          export XDG_CACHE_HOME="$TMPDIR/cache"
+          export XDG_DATA_HOME="$TMPDIR/data"
+          mkdir -p "$TMPDIR/nixlab-dep"
+
+          cat > "$TMPDIR/nixlab-dep/Main.hs" <<'EOF'
+          {-# LANGUAGE DataKinds, DependentTypes, EmptyCase, GADTs, LambdaCase, NoTypeFamilies, PolyKinds, StandaloneKindSignatures #-}
+          module Main where
+
+          import Data.Kind (Type)
+
+          data (a :: k) :~: (b :: k) where
+            Refl :: a :~: a
+          infix 4 :~:
+
+          data Role = Guest | Reporter | Developer | Maintainer | Owner
+
+          roleCanRead :: Role -> Bool
+          roleCanRead Guest = True
+          roleCanRead Reporter = True
+          roleCanRead Developer = True
+          roleCanRead Maintainer = True
+          roleCanRead Owner = True
+
+          roleCanWrite :: Role -> Bool
+          roleCanWrite Guest = False
+          roleCanWrite Reporter = False
+          roleCanWrite Developer = True
+          roleCanWrite Maintainer = True
+          roleCanWrite Owner = True
+
+          roleCanAdmin :: Role -> Bool
+          roleCanAdmin Guest = False
+          roleCanAdmin Reporter = False
+          roleCanAdmin Developer = False
+          roleCanAdmin Maintainer = True
+          roleCanAdmin Owner = True
+
+          adminRoleCanAlwaysWrite ::
+            foreach (r :: Role) ->
+            roleCanAdmin r :~: 'True ->
+            roleCanWrite r :~: 'True
+          adminRoleCanAlwaysWrite Guest eq = case eq of {}
+          adminRoleCanAlwaysWrite Reporter eq = case eq of {}
+          adminRoleCanAlwaysWrite Developer eq = case eq of {}
+          adminRoleCanAlwaysWrite Maintainer Refl = Refl
+          adminRoleCanAlwaysWrite Owner Refl = Refl
+
+          data PlanPhase = PlanQueued | PlanClaimed | PlanDone
+          data StopSignal = NoStop | StopRunner
+
+          pairSnd :: (a, b) -> b
+          pairSnd (_, b) = b
+
+          cancelPlanTransition :: PlanPhase -> (PlanPhase, StopSignal)
+          cancelPlanTransition PlanQueued = (PlanDone, NoStop)
+          cancelPlanTransition PlanClaimed = (PlanDone, StopRunner)
+          cancelPlanTransition PlanDone = (PlanDone, NoStop)
+
+          acknowledgeCancel :: StopSignal -> StopSignal
+          acknowledgeCancel NoStop = NoStop
+          acknowledgeCancel StopRunner = NoStop
+
+          propCancelQueued :: cancelPlanTransition 'PlanQueued :~: '( 'PlanDone, 'NoStop)
+          propCancelQueued = Refl
+
+          propAckCancel :: acknowledgeCancel (pairSnd (cancelPlanTransition 'PlanClaimed)) :~: 'NoStop
+          propAckCancel = Refl
+
+          main :: IO ()
+          main = case (adminRoleCanAlwaysWrite Owner Refl, propCancelQueued, propAckCancel) of
+            (Refl, Refl, Refl) -> putStrLn "nixlab dependent ok"
+          EOF
+          cd "$TMPDIR/nixlab-dep"
+          xhc build Main.hs --output nixlab-dep-bin
+          actual="$(./nixlab-dep-bin)"
+          test "$actual" = "nixlab dependent ok"
+
+          touch "$out"
+        '';
+
+        xhc-android-arm64-smoke = pkgs.runCommand "xhc-android-arm64-smoke" { nativeBuildInputs = [ xhc pkgs.llvmPackages.clang-unwrapped pkgs.llvmPackages.bintools pkgs.zip ]; } ''
+          set -euo pipefail
+          export HOME="$TMPDIR"
+          export XDG_CACHE_HOME="$TMPDIR/cache"
+          export XDG_DATA_HOME="$TMPDIR/data"
+          mkdir -p "$TMPDIR/android-sysroot/usr/include/android" "$TMPDIR/android-smoke/lib/arm64-v8a"
+          cp -rs "${pkgs.pkgsCross.aarch64-multiplatform.stdenv.cc.libc.dev}/include/." "$TMPDIR/android-sysroot/usr/include/"
+          chmod -R u+w "$TMPDIR/android-sysroot/usr/include"
+          cat > "$TMPDIR/android-sysroot/usr/include/android/log.h" <<'EOF'
+          #pragma once
+          typedef enum android_LogPriority { ANDROID_LOG_INFO = 4, ANDROID_LOG_ERROR = 6, ANDROID_LOG_FATAL = 7 } android_LogPriority;
+          int __android_log_print(int prio, const char *tag, const char *fmt, ...);
+          EOF
+          export AIHC_ANDROID_CLANG="${pkgs.llvmPackages.clang-unwrapped}/bin/clang"
+          export AIHC_ANDROID_SYSROOT="$TMPDIR/android-sysroot"
+
+          cat > "$TMPDIR/android-smoke/Main.hs" <<'EOF'
+          module Main where
+
+          foreign export ccall "Java_net_openfp_xhc_Smoke_answer"
+            answer :: Int -> Int
+
+          answer :: Int -> Int
+          answer x = x + 42
+
+          main :: IO ()
+          main = pure ()
+          EOF
+          cd "$TMPDIR/android-smoke"
+          xhc build --target android-arm64 --no-link Main.hs --output android-smoke-bundle
+          obj="$(find . -name '*.o' | head -n 1)"
+          test -n "$obj"
+          llvm-readelf -h "$obj" | grep -q "AArch64"
+          ld.lld -shared -o lib/arm64-v8a/libxhc_smoke.so "$obj"
+          llvm-readelf -h lib/arm64-v8a/libxhc_smoke.so | grep -q "DYN (Shared object file)"
+          llvm-readelf -h lib/arm64-v8a/libxhc_smoke.so | grep -q "AArch64"
+          printf '<manifest package="net.openfp.xhc.smoke"/>\n' > AndroidManifest.xml
+          zip -q smoke-unaligned.apk AndroidManifest.xml lib/arm64-v8a/libxhc_smoke.so
+          test -s smoke-unaligned.apk
 
           touch "$out"
         '';

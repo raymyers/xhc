@@ -1577,7 +1577,7 @@ candidateDependencies platform aliases unbounded flags demanded root gpd =
     simplifyVersionRange
     ( Map.fromListWith
         intersectVersionRanges
-        [ (resolved, if name == ghcPrim || Set.member resolved unbounded then anyVersion else range)
+        [ (resolved, if name == ghcPrim || Set.member resolved unbounded || Set.member wildcardPkg unbounded then anyVersion else range)
         | build <- contributingBuildInfos platform flags demanded root gpd,
           Dependency packageName range _ <- dependencies build,
           let name = mkPackageName (T.unpack packageName)
@@ -1587,6 +1587,7 @@ candidateDependencies platform aliases unbounded flags demanded root gpd =
     )
   where
     self = fromMaybe (packageNameOf gpd) (Map.lookup (packageNameOf gpd) aliases)
+    wildcardPkg = mkPackageName "*"
     -- Each dependency on ghc-prim is a dependency on aihc-prim, whatever
     -- the range. The bounds on ghc-prim follow the GHC releases, and aihc
     -- has one ghc-prim for each of them.

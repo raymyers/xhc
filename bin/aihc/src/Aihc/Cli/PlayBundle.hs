@@ -290,7 +290,9 @@ loadBundle bytes =
                 tcInterfaceTypeFamilyInstanceMap = byKey tcInterfaceTypeFamilyInstanceMap (indexTypeFamilyInstances index),
                 tcInterfacePatSynMap = byKey tcInterfacePatSynMap (indexPatSyns index),
                 tcInterfaceForeignImportMap = byKey tcInterfaceForeignImportMap (indexForeignImports index),
-                tcInterfaceUniqueBound = headerUniqueBound header
+                tcInterfaceUniqueBound = headerUniqueBound header,
+                tcInterfaceDependentEquations = [],
+                tcInterfaceDepFunBinders = LazyMap.empty
               }
           facts =
             length (indexTerms index)

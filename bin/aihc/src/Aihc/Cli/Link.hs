@@ -480,8 +480,9 @@ linkExecutable target output libraries preferred objects archives = do
   -- arguments, because they depend on the tools of the machine that links.
   let lto = not (null (linkLtoArguments libraries))
   lld <- if llvmLto target lto then lldReadsBitcodeOf compiler else pure False
-  let partitions = llvmLtoPartitionArguments target lto lld
-  runTool compiler (hostArguments <> lldArguments preferred <> arguments <> partitions <> ["-o", output])
+  let sharedFlag = ["-shared" | target == AndroidArm64 && ".so" `isSuffixOf` output]
+      partitions = llvmLtoPartitionArguments target lto lld
+  runTool compiler (hostArguments <> lldArguments preferred <> sharedFlag <> arguments <> partitions <> ["-o", output])
 
 -- | Link the image of a native engine. The image is an executable that has
 -- each member of each archive, and that exports each global symbol. The
@@ -543,6 +544,7 @@ preferredLld target bitcode arguments
     elf =
       case target of
         LinuxAmd64 -> True
+        AndroidArm64 -> True
         Llvm -> System.os /= "darwin"
         AppleArm64 -> False
         Wasm32Wasip3 -> False
@@ -588,7 +590,15 @@ lldReadsBitcodeOf compiler = do
 nativeLinkArguments :: NativeTarget -> LinkLibraries -> [FilePath] -> Either String [String]
 nativeLinkArguments target LinkLibraries {linkCxxStdLib, linkArguments, linkLtoArguments, linkPositionIndependence} inputs = do
   cxxArguments <- if linkCxxStdLib then cxxStandardLibraryArguments target else pure []
-  pure (executableLinkArguments linkPositionIndependence target <> linkLtoArguments <> inputs <> linkArguments <> ["-lm", "-lpthread"] <> cxxArguments)
+  let sysLibs =
+        if target == AndroidArm64
+          then ["-llog", "-landroid", "-lm", "-ldl"]
+          else ["-lm", "-lpthread"]
+      baseArgs =
+        if target == AndroidArm64
+          then filter (`notElem` ["-pie", "-no-pie"]) (executableLinkArguments linkPositionIndependence target)
+          else executableLinkArguments linkPositionIndependence target
+  pure (baseArgs <> linkLtoArguments <> inputs <> linkArguments <> sysLibs <> cxxArguments)
 
 runTool :: FilePath -> [String] -> IO ()
 runTool tool arguments = do

@@ -221,8 +221,10 @@ data CoreLibsMode
     -- library than aihc has gets no plan.
     CoreLibsStrict
   | -- | Ignore each range on @base@, @ghc-prim@, @ghc-bignum@,
-    -- @ghc-internal@, @template-haskell@ and @rts@, and on their standins.
+    -- @ghc-internal@, @ghc-experimental@, @template-haskell@ and @rts@, and on their standins.
     CoreLibsFlexible
+  | -- | Ignore all dependency version bounds (@--allow-newer@ / @--jailbreak@).
+    CoreLibsAllowNewer
   deriving (Eq, Show)
 
 -- | Parse a value of @--core-libs@.
@@ -231,13 +233,15 @@ parseCoreLibsMode text =
   case text of
     "strict" -> Right CoreLibsStrict
     "flexible" -> Right CoreLibsFlexible
-    _ -> Left ("Invalid value " <> text <> ". Give strict or flexible")
+    "allow-newer" -> Right CoreLibsAllowNewer
+    _ -> Left ("Invalid value " <> text <> ". Give strict, flexible, or allow-newer")
 
 renderCoreLibsMode :: CoreLibsMode -> String
 renderCoreLibsMode mode =
   case mode of
     CoreLibsStrict -> "strict"
     CoreLibsFlexible -> "flexible"
+    CoreLibsAllowNewer -> "allow-newer"
 
 -- | The standins whose ranges a mode ignores.
 unboundedCoreLibs :: CoreLibsMode -> Set.Set PackageName
@@ -248,8 +252,10 @@ unboundedCoreLibs mode =
       Set.fromList
         ( map
             (canonicalPackageName . mkPackageName)
-            ["base", "ghc-prim", "ghc-bignum", "ghc-internal", "template-haskell", "rts"]
+            ["base", "ghc-prim", "ghc-bignum", "ghc-internal", "ghc-experimental", "template-haskell", "rts"]
         )
+    CoreLibsAllowNewer ->
+      Set.insert (mkPackageName "*") (unboundedCoreLibs CoreLibsFlexible)
 
 data PlanRequest = PlanRequest
   { requestRoots :: ![PlanRoot],
