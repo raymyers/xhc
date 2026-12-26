@@ -1,5 +1,12 @@
 # Revision history for xhc
 
+## 0.4.1.0 -- 2026-12-26
+
+* Fix `foreach` constructor pattern matching, call-site `foreach` argument instantiation, term-origin `TyCon` kinding/desugaring, and multi-clause/tuple/nested checked source equation reduction in `xhc-tc-types`, `xhc-tc`, `xhc-dependent`, and `xhc-fc-desugar`.
+* Add `ghc-experimental` (`aihc-experimental`) to `unboundedCoreLibs` and support `--allow-newer` / `--jailbreak` in `Aihc.PackagePlan` and `Aihc.Cli.Options`.
+* Wire `xhc-native` `0.2.1.0`, `xhc-backend-llvm` `0.2.1.0`, and `xhc-backend-arm64` `0.2.1.0` for `--target android-arm64` (`-shared` NDK `lld` linking and Bionic `__android_log_print` RTS shim).
+* Add `checks.x86_64-linux.xhc-nixlab-dependent-smoke` and `checks.x86_64-linux.xhc-android-arm64-smoke`.
+
 ## 0.4.0.0 -- 2026-12-25
 
 * Integrate `xhc-dependent` `0.4.0.0` (`EquationSoundnessProof` and verified equation normalization), `xhc-grin-opt` `0.4.0.0` (`GcRootProof` pointer-map witnesses and `Aihc.Util.QuotientSet` order-independent folds), and `xhc-lir` `0.4.0.0` (bounded immediate witnesses in `Aihc.Native`).

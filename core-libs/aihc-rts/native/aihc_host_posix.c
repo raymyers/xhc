@@ -40,6 +40,9 @@
 #elif defined(__linux__)
 #include <link.h>
 #endif
+#ifdef __ANDROID__
+#include <android/log.h>
+#endif
 
 extern char **environ;
 
@@ -50,7 +53,18 @@ static AihcIoHandle aihc_standard_output = {.backend_token = 1,
 static AihcIoHandle aihc_standard_error = {.backend_token = 2,
                                            .capabilities = AIHC_IO_WRITABLE};
 
+void aihc_android_log_info(const char *tag, const char *message) {
+#ifdef __ANDROID__
+  __android_log_print(ANDROID_LOG_INFO, tag, "%s", message);
+#else
+  fprintf(stderr, "[%s] %s\n", tag, message);
+#endif
+}
+
 _Noreturn void aihc_host_fail(const char *message) {
+#ifdef __ANDROID__
+  __android_log_print(ANDROID_LOG_FATAL, "xhc", "aihc runtime: %s", message);
+#endif
   fprintf(stderr, "aihc runtime: %s\n", message);
   abort();
 }

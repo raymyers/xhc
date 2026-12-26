@@ -50,6 +50,7 @@ lowerTargetFor :: NativeTarget -> LowerTarget
 lowerTargetFor target =
   case target of
     AppleArm64 -> appleArm64Target
+    AndroidArm64 -> posixTarget64
     Wasm32Wasip3 -> wasip3Target
     _ -> posixTarget64
 
@@ -59,6 +60,7 @@ compileLirWith :: Bool -> NativeTarget -> Module -> Either String BackendOutput
 compileLirWith lint target lirModule =
   case target of
     AppleArm64 -> either (Left . show) (Right . BackendObject) (Arm64.compileLirObjectWith lint lirModule)
+    AndroidArm64 -> either (Left . show) (Right . BackendObject) (Arm64.compileLirObjectFor Arm64.Arm64Android lint lirModule)
     LinuxAmd64 -> either (Left . show) (Right . BackendObject) (Amd64.compileLirObjectWith lint lirModule)
     Llvm -> either (Left . show) (Right . BackendSource) (Llvm.compileLirModule lirModule)
     Wasm32Wasip3 -> either (Left . show) (Right . BackendSource) (Wasm.compileLirModule lirModule)
@@ -67,6 +69,7 @@ compileLirWith lint target lirModule =
 compileLirTo :: Bool -> NativeTarget -> Module -> FilePath -> IO (Maybe Text)
 compileLirTo lint target lirModule path = case target of
   AppleArm64 -> Arm64.writeLirObjectWith lint lirModule path >> pure Nothing
+  AndroidArm64 -> Arm64.writeLirObjectFor Arm64.Arm64Android lint lirModule path >> pure Nothing
   LinuxAmd64 -> Amd64.writeLirObjectWith lint lirModule path >> pure Nothing
   _ -> do
     output <- either (ioError . userError . ("Lir backend failed: " <>)) pure (compileLirWith lint target lirModule)
@@ -148,6 +151,7 @@ compileGrinTo = compileGrinToFor Wasm.Static Nothing Nothing
 compileGrinToFor :: Wasm.CodeModel -> Maybe Int -> Maybe NativeSteps -> Bool -> Lower.ModuleSettings -> Llvm.CodeGoal -> NativeTarget -> Maybe FilePath -> GcGrinProgram -> FilePath -> FilePath -> IO Bool
 compileGrinToFor model parts steps lint settings goal target lirPath gcProgram sourcePath path = case target of
   AppleArm64 -> maybe (Arm64.writeGrinObjectWith steps) (\threads -> \lint' settings' -> Arm64.writeGrinObjectPartsWith steps lint' settings' threads) parts lint settings lirPath gcProgram path >> pure False
+  AndroidArm64 -> maybe (Arm64.writeGrinObjectFor Arm64.Arm64Android steps) (\threads -> \lint' settings' -> Arm64.writeGrinObjectPartsFor Arm64.Arm64Android steps lint' settings' threads) parts lint settings lirPath gcProgram path >> pure False
   LinuxAmd64 -> maybe (Amd64.writeGrinObjectWith steps) (\threads -> \lint' settings' -> Amd64.writeGrinObjectPartsWith steps lint' settings' threads) parts lint settings lirPath gcProgram path >> pure False
   Wasm32Wasip3 -> do
     let produce output = Lower.lowerModuleTo (lowerTargetFor target) settings (const output) gcProgram >>= either (ioError . userError . ("Lir generation failed: " <>) . show) pure
@@ -176,6 +180,7 @@ nativeSourceExtension :: NativeTarget -> String
 nativeSourceExtension target =
   case target of
     AppleArm64 -> ".lir"
+    AndroidArm64 -> ".lir"
     LinuxAmd64 -> ".lir"
     Llvm -> ".ll"
     Wasm32Wasip3 -> ".s"
@@ -187,6 +192,7 @@ nativeSourceIsLir :: NativeTarget -> Bool
 nativeSourceIsLir target =
   case target of
     AppleArm64 -> True
+    AndroidArm64 -> True
     LinuxAmd64 -> True
     Llvm -> False
     Wasm32Wasip3 -> False

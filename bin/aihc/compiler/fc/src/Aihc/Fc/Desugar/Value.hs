@@ -8811,7 +8811,14 @@ convertCoercionAtKind expectedKind coercion =
       kinds <- valueKinds
       case Map.lookup (predicateKey kinds predicate) dictionaries of
         Just binder -> pure (CoVar (binderName binder), [])
-        Nothing -> failValue ("missing given equality for " <> show predicate)
+        Nothing -> case predicate of
+          Tc.EqPred left (Tc.TcTyConApp tc [] [])
+            | Tc.tyConNamespace tc == ResolutionNamespaceTerm ->
+                (,[]) . CoRefl <$> convertNestedCached True expectedKind left
+          Tc.EqPred (Tc.TcTyConApp tc [] []) right
+            | Tc.tyConNamespace tc == ResolutionNamespaceTerm ->
+                (,[]) . CoRefl <$> convertNestedCached True expectedKind right
+          _ -> failValue ("missing given equality for " <> show predicate)
     Ev.CoVar (Ev.EvVar unique) -> pure (CoVar (Name "c" SortValue (OriginLocal unique)), [])
     -- A coercion relates types, not contexts. Thus an equality in the
     -- type is the dictionary type of the class @~@, as in an argument of

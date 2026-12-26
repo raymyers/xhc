@@ -349,6 +349,7 @@ import Aihc.Tc
     renderFunDepNames,
     renderPred,
     renderTcType,
+    setTcExtensionHooks,
     tcInterfaceInstanceFacts,
     tcInterfaceWithoutInstanceFacts,
     tcModuleBindings,
@@ -358,6 +359,7 @@ import Aihc.Tc
     typecheckModuleSccWithFacts,
     typecheckModuleSccWithInterface,
   )
+import Aihc.Tc.Dependent (dependentTcHooks)
 import Aihc.Tc.Share (shareTcInterface)
 import Aihc.Tc.Syntax qualified as TcSyntax
 import Aihc.Tc.Types (TyCon, kindsCharTyCon, kindsNaturalTyCon, kindsSymbolTyCon, tyConModuleName, tyConName, tyConNamespace, tyConPackageId)
@@ -5570,7 +5572,8 @@ expandUnitSplices context runtimes unit availableExports bootUnits sources modul
        in case resolveUnitQuotes (quotePackageRename config resolvePackage) (installBuiltins context prepared) prepared of
             Left failure -> Left (T.pack ("The compiler cannot resolve the declarations above the splice. " <> renderResolveErrors mempty (failureErrors failure)))
             Right resolved ->
-              let (checked, interface) = typecheckModuleSccWithInterface (primTcConfig (taskPrimIdentity context)) importedTypes resolved
+              let tcConfig = setTcExtensionHooks dependentTcHooks (primTcConfig (taskPrimIdentity context))
+                  (checked, interface) = typecheckModuleSccWithInterface tcConfig importedTypes resolved
                   errors = [("", diagnostic) | modu' <- checked, diagnostic <- tcModuleDiagnostics modu', diagSeverity diagnostic == TcError]
                in if null errors
                     then Right interface
@@ -6051,14 +6054,15 @@ checkTypeUnit context runtimes runtime resolvedOutput check typeInput = do
                             resolveUnitQuotes (quotePackageRename config resolvePackage) (installBuiltins context prepared) prepared
                   -- The facts of the boot files that the unit imports with a
                   -- SOURCE pragma.
-                  (bootDiagnostics, bootFacts) = either (const ([], Map.empty)) (typecheckImportedBoots (primTcConfig primIdentity) factsBelow) resolved
+                  tcConfig = setTcExtensionHooks dependentTcHooks (primTcConfig primIdentity)
+                  (bootDiagnostics, bootFacts) = either (const ([], Map.empty)) (typecheckImportedBoots tcConfig factsBelow) resolved
                   -- A unit whose resolution failed does not get here: the task
                   -- skips the check when resolve success is false. Thus, the
                   -- failure case checks no module.
                   checked =
                     either
                       (const ([], emptyTcInterface))
-                      (typecheckModuleSccWithFacts (primTcConfig primIdentity) (factEnvWithBoots bootFacts factsBelow))
+                      (typecheckModuleSccWithFacts tcConfig (factEnvWithBoots bootFacts factsBelow))
                       resolved
                   -- An error in an imported boot file stops the unit. The unit of
                   -- the real module is above this unit, thus no other unit
@@ -6089,7 +6093,7 @@ checkTypeUnit context runtimes runtime resolvedOutput check typeInput = do
               let imported = [boot | boot <- bootUnits, maybe True (`notElem` unitNames) (moduleName (moduleUnitAst boot))]
                   prepared = prepareInstallUnit context availableExports imported []
                in resolveUnitQuotes Nothing (installBuiltins context prepared) prepared
-            checkReusedBoots = either (const Map.empty) (snd . typecheckImportedBoots (primTcConfig primIdentity) factsBelow)
+            checkReusedBoots = either (const Map.empty) (snd . typecheckImportedBoots (setTcExtensionHooks dependentTcHooks (primTcConfig primIdentity)) factsBelow)
         case reusedStamp of
           Just _ -> do
             artifacts <- mapM (readTypeArtifactFile . (storePath </>) . typePath) sources
@@ -8811,6 +8815,7 @@ autoconfHostName target =
   case target of
     AppleArm64 -> Just "aarch64-apple-darwin"
     LinuxAmd64 -> Just "x86_64-unknown-linux-gnu"
+    AndroidArm64 -> Just "aarch64-linux-android"
     Wasm32Wasip3 -> Just "wasm32-unknown-wasi"
     -- The LLVM target is whatever machine aihc runs on, so it has no name
     -- of its own and is never a cross target.

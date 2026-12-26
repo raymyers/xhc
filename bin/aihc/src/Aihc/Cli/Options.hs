@@ -941,17 +941,26 @@ planOptionsParser =
     <*> keepIncompatibleOption
     <*> packagePatchesOption
 
--- | The @--core-libs@ option of the commands that plan.
+-- | The @--core-libs@ option of the commands that plan, plus @--allow-newer@ / @--jailbreak@.
 coreLibsOption :: OA.Parser CoreLibsMode
 coreLibsOption =
-  OA.option
-    (OA.eitherReader parseCoreLibsMode)
-    ( OA.long "core-libs"
-        <> OA.metavar "strict|flexible"
-        <> OA.value CoreLibsFlexible
-        <> OA.showDefaultWith renderCoreLibsMode
-        <> OA.help "Select how the plan uses the version ranges of the dependencies on base, ghc-prim, ghc-bignum, ghc-internal, template-haskell, and rts. With strict, the plan obeys the ranges. With flexible, the plan ignores the ranges"
-    )
+  (\mode allowNewer jailbreak -> if allowNewer || jailbreak then CoreLibsAllowNewer else mode)
+    <$> OA.option
+      (OA.eitherReader parseCoreLibsMode)
+      ( OA.long "core-libs"
+          <> OA.metavar "strict|flexible|allow-newer"
+          <> OA.value CoreLibsFlexible
+          <> OA.showDefaultWith renderCoreLibsMode
+          <> OA.help "Select how the plan uses the version ranges of the dependencies on base, ghc-prim, ghc-bignum, ghc-internal, ghc-experimental, template-haskell, and rts. With strict, the plan obeys the ranges. With flexible, the plan ignores the ranges"
+      )
+    <*> OA.switch
+      ( OA.long "allow-newer"
+          <> OA.help "Ignore all dependency version bounds when planning packages"
+      )
+    <*> OA.switch
+      ( OA.long "jailbreak"
+          <> OA.help "Alias for --allow-newer"
+      )
 
 -- | The @--unsafe-allow-known-bad-libraries@ option of the commands that
 -- plan.
