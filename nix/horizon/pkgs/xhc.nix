@@ -56,16 +56,17 @@ local:
               , xhc-parser
               , xhc-resolve
               , xhc-tc
+              , xhc-tc-solve
               , xhc-totality
               , zlib
               , zstd }:
               mkDerivation {
                 pname = "xhc";
-                version = "0.5.0.2";
+                version = "0.5.1.0";
                 src = config.horizon.local.source (local.self) "xhc";
                 passthru = {
                   cabalFile = config.horizon.local.file (local.self) "xhc/xhc.cabal";
-                  cabalSha256 = "eabe95cec458261a4387a3277ecc116e56cf93f07660965f4d94ea7b094b8cdf";
+                  cabalSha256 = "89eab5dc5cbc2328f981c0f7daa47b3fe7e22fd0b92d30860ed531d858373c97";
                 };
                 isLibrary = true;
                 isExecutable = true;
@@ -113,6 +114,7 @@ local:
                   xhc-parser
                   xhc-resolve
                   xhc-tc
+                  xhc-tc-solve
                   xhc-totality
                   zlib
                   zstd
@@ -149,6 +151,7 @@ local:
                   xhc-parser
                   xhc-resolve
                   xhc-tc
+                  xhc-tc-solve
                   xhc-totality
                   zlib
                 ];
