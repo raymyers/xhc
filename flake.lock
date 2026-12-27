@@ -2383,16 +2383,16 @@
         ]
       },
       "locked": {
-        "lastModified": 1798350050,
-        "narHash": "sha256-j1T7GG8/uiJ81nhEU+T/6ng5PszaoS6wF7aLUogTmUM=",
-        "ref": "refs/tags/snapshots/lts/xhc-0.5.x/3",
-        "rev": "c773950ee538e66d29ec601b0ca9cd377e596f3d",
-        "revCount": 20,
+        "lastModified": 1798366781,
+        "narHash": "sha256-QDeufjWM3X5oUuQPGhv4wPB47S47lsb77jlDkBZlOBc=",
+        "ref": "refs/tags/snapshots/lts/xhc-0.5.x/5",
+        "rev": "ba4ca173225c9f2648e250616eebc286ffa0d11e",
+        "revCount": 24,
         "type": "git",
         "url": "https://nixlab.openfp.net/package-sets/haskell/horizon-xhc"
       },
       "original": {
-        "ref": "refs/tags/snapshots/lts/xhc-0.5.x/3",
+        "ref": "refs/tags/snapshots/lts/xhc-0.5.x/5",
         "type": "git",
         "url": "https://nixlab.openfp.net/package-sets/haskell/horizon-xhc"
       }

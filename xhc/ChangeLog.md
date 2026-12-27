@@ -1,5 +1,9 @@
 # Revision history for xhc
 
+## 0.5.1.0 -- 2026-12-27
+
+- Add `flag xhc-dependent` enabling `-XDependentTypes` and `-XCubicalTypes` in Stage 2+ builds and report active dependent+cubical compiler passes in `xhc --version`.
+
 ## 0.5.0.3 -- 2026-12-27
 
 - Expose hermetic `packages.x86_64-linux.xhc-stage2` and `checks.x86_64-linux.xhc-bootstrap-stage3` via `horizon-xhc` `snapshots/lts/xhc-0.5.x/3`.

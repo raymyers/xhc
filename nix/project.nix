@@ -15,17 +15,6 @@ local:
 
       inherit (legacyPackages) xhc;
 
-      bootstrap =
-        if system == "x86_64-linux" then
-          import "${local.inputs.horizon-xhc}/bootstrap.nix" {
-            inherit pkgs;
-            legacyPackages = local.inputs.horizon-xhc.legacyPackages.${system};
-            xhcStage1 = xhc;
-            xhcSrc = ../xhc;
-          }
-        else
-          null;
-
       own = _final: prev: {
         ffi = pkgs.libffi;
         xhc = hl.overrideCabal (old: {
@@ -70,12 +59,12 @@ local:
         default = xhc;
       }
       // pkgs.lib.optionalAttrs (system == "x86_64-linux") {
-        inherit (bootstrap) xhc-stage2;
+        inherit (local.inputs.horizon-xhc.packages.${system}) xhc-stage2;
       };
 
       checks =
         pkgs.lib.optionalAttrs (system == "x86_64-linux") {
-          inherit (bootstrap) xhc-bootstrap-stage3;
+          inherit (local.inputs.horizon-xhc.checks.${system}) xhc-bootstrap-stage3;
         }
         // {
           xhc-smoke = pkgs.runCommand "xhc-smoke" { nativeBuildInputs = [ xhc ]; } ''
