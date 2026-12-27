@@ -327,10 +327,12 @@ local:
                 xhc build --target android-arm64 --no-link Main.hs --output android-smoke-bundle
                 obj="$(find . -name '*.o' | head -n 1)"
                 test -n "$obj"
-                llvm-readelf -h "$obj" | grep -q "AArch64"
+                llvm-readelf -h "$obj" > "$TMPDIR/obj-elf.txt"
+                grep -q "AArch64" "$TMPDIR/obj-elf.txt"
                 ld.lld -shared -o lib/arm64-v8a/libxhc_smoke.so "$obj"
-                llvm-readelf -h lib/arm64-v8a/libxhc_smoke.so | grep -q "DYN (Shared object file)"
-                llvm-readelf -h lib/arm64-v8a/libxhc_smoke.so | grep -q "AArch64"
+                llvm-readelf -h lib/arm64-v8a/libxhc_smoke.so > "$TMPDIR/so-elf.txt"
+                grep -q "DYN (Shared object file)" "$TMPDIR/so-elf.txt"
+                grep -q "AArch64" "$TMPDIR/so-elf.txt"
                 printf '<manifest package="net.openfp.xhc.smoke"/>\n' > AndroidManifest.xml
                 zip -q smoke-unaligned.apk AndroidManifest.xml lib/arm64-v8a/libxhc_smoke.so
                 test -s smoke-unaligned.apk
