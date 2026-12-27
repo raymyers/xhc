@@ -1,6 +1,6 @@
 {-# LANGUAGE TemplateHaskellQuotes #-}
 
--- The quote library is in aihc-internal. That package is below
+-- The quote library is in xhc-internal. That package is below
 -- internal-user, and it is not a dependency of this package.
 module QuoteBelow (quoted, typed) where
 

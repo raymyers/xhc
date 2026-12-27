@@ -5,7 +5,7 @@ version:       0.1.0.0
 library
   exposed-modules:    Demo
   hs-source-dirs:     src
-  build-depends:      aihc-prim
+  build-depends:      xhc-prim
   c-sources:          cbits/paste.c
   default-language:   Haskell2010
   default-extensions:

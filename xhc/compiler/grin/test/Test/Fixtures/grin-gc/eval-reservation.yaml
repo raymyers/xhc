@@ -1,8 +1,0 @@
-program: |
-  force (value :: BoxedRep Lifted) -> BoxedRep Lifted =
-    eval @(BoxedRep Lifted) (value :: BoxedRep Lifted)
-expected: |
-  force (value :: BoxedRep Lifted) ($cps_return :: BoxedRep Lifted) -> BoxedRep Lifted =
-    cps-eval @(BoxedRep Lifted) (value :: BoxedRep Lifted) ($cps_return :: BoxedRep Lifted)
-status: pass
-reason: The runtime reserves space only when evaluation enters a thunk or waits for a blackhole.
