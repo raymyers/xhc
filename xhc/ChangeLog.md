@@ -1,5 +1,9 @@
 # Revision history for xhc
 
+## 0.5.0.3 -- 2026-12-27
+
+- Expose hermetic `packages.x86_64-linux.xhc-stage2` and `checks.x86_64-linux.xhc-bootstrap-stage3` via `horizon-xhc` `snapshots/lts/xhc-0.5.x/3`.
+
 ## 0.5.0.2 -- 2026-12-26
 
 - Normalize Horizon configuration (`role Project`, `horizon-xhc` `snapshots/lts/xhc-0.5.x/1`, `horizon-gen-nix` `0.43.0.0`).
