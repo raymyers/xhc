@@ -6,8 +6,8 @@ library
   exposed-modules:    Public
   hs-source-dirs:     src
   build-depends:
-    , xhc-prim
     , unused-sublibrary:helpers
+    , xhc-prim
 
   default-language:   Haskell2010
   default-extensions: NoImplicitPrelude

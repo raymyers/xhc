@@ -1,19 +1,19 @@
-cabal-version:   3.0
-name:            xhc
-version:          0.5.2.0
-license:         BSD-3-Clause
-license-file:    LICENSE
-author:          Smartypants <smartypants@openfp.net>
-maintainer:      Smartypants <smartypants@openfp.net>
-synopsis:        Extensible Haskell Compiler CLI
-build-type:      Simple
+cabal-version: 3.0
+name:          xhc
+version:       0.5.2.0
+license:       BSD-3-Clause
+license-file:  LICENSE
+author:        Smartypants <smartypants@openfp.net>
+maintainer:    Smartypants <smartypants@openfp.net>
+synopsis:      Extensible Haskell Compiler CLI
+build-type:    Simple
 
 library
   exposed-modules:
     Xhc.Cli
     Xhc.Version
-  other-modules:
-    Paths_xhc
+
+  other-modules:      Paths_xhc
   autogen-modules:    Paths_xhc
   hs-source-dirs:     src
   build-depends:
@@ -22,13 +22,14 @@ library
     , unix                  >=2.7     && <2.9
     , xhc-build             >=0.1.0.0 && <0.2
     , xhc-cbor              >=0.1.0.0 && <0.2
-    , xhc-install           >=0.1.0.0 && <0.2
-    , xhc-repl              >=0.1.0.0 && <0.2
-    , xhc-store             >=0.1.0.0 && <0.2
     , xhc-fc                >=0.2.0.0 && <0.3
     , xhc-grin              >=0.3.0.0 && <0.4
     , xhc-hackage           >=0.1.0.0 && <0.2
+    , xhc-install           >=0.1.0.0 && <0.2
+    , xhc-repl              >=0.1.0.0 && <0.2
+    , xhc-store             >=0.1.0.0 && <0.2
     , xhc-tc-solve          >=0.2.2.0 && <0.3
+
   default-extensions: OverloadedStrings
   ghc-options:        -Wall
   default-language:   GHC2021
@@ -38,69 +39,72 @@ executable xhc
   build-depends:
     , base  >=4.20 && <4.24
     , xhc
+
   hs-source-dirs:   exe
   ghc-options:      -Wall -threaded -rtsopts "-with-rtsopts=-N -T"
   default-language: GHC2021
 
 test-suite spec
-  type:            exitcode-stdio-1.0
+  type:             exitcode-stdio-1.0
   default-language: GHC2021
-  hs-source-dirs:  test test-support
-  main-is:         Spec.hs
+  hs-source-dirs:   test test-support
+  main-is:          Spec.hs
   other-modules:
+    Test.Xhc.SeedStore
+    Test.Xhc.Spec
     Xhc.Testing.EvalFixture
     Xhc.Testing.Extensions
     Xhc.Testing.RuntimeArchive
-    Test.Xhc.SeedStore
-    Test.Xhc.Spec
+
   build-depends:
-    , async             >=2.2     && <3
-    , base              >=4.20    && <4.24
-    , bytestring        >=0.10.8  && <0.13
-    , containers        >=0.5     && <0.9
-    , deepseq           >=1.4     && <1.6
-    , directory         >=1.2.3   && <1.5
-    , filepath          >=1.3.0.1 && <1.6
-    , hedgehog          >=1.4     && <2
-    , prettyprinter     >=1.7     && <2
-    , process           >=1.6     && <1.8
-    , tasty             >=1.4     && <2
-    , tasty-hedgehog    >=1.4     && <1.5
-    , tasty-hunit       >=0.10    && <0.11
-    , temporary         >=1.3     && <2
-    , text              >=2.1.4   && <3
-    , time              >=1.9     && <2
-    , transformers      >=0.5.6   && <0.7
-    , unix              >=2.7     && <2.9
+    , async              >=2.2     && <3
+    , base               >=4.20    && <4.24
+    , bytestring         >=0.10.8  && <0.13
+    , containers         >=0.5     && <0.9
+    , deepseq            >=1.4     && <1.6
+    , directory          >=1.2.3   && <1.5
+    , filepath           >=1.3.0.1 && <1.6
+    , hedgehog           >=1.4     && <2
+    , prettyprinter      >=1.7     && <2
+    , process            >=1.6     && <1.8
+    , tasty              >=1.4     && <2
+    , tasty-hedgehog     >=1.4     && <1.5
+    , tasty-hunit        >=0.10    && <0.11
+    , temporary          >=1.3     && <2
+    , text               >=2.1.4   && <3
+    , time               >=1.9     && <2
+    , transformers       >=0.5.6   && <0.7
+    , unix               >=2.7     && <2.9
     , xhc
-    , xhc-artifact      >=0.1.0.0 && <0.2
-    , xhc-backend-amd64 >=0.2.0.0 && <0.3
-    , xhc-backend-arm64 >=0.2.0.0 && <0.3
-    , xhc-backend-llvm  >=0.2.1.0 && <0.3
-    , xhc-backend-wasm  >=0.2.0.0 && <0.3
-    , xhc-build         >=0.1.0.0 && <0.2
-    , xhc-cbor          >=0.1.0.0 && <0.2
-    , xhc-cubical       >=0.3.0.0 && <0.4
-    , xhc-dependent     >=0.4.0.0 && <0.5
-    , xhc-fc            >=0.2.0.0 && <0.3
-    , xhc-fc-desugar    >=0.2.0.0 && <0.3
-    , xhc-grin          >=0.3.0.0 && <0.4
-    , xhc-hackage       >=0.1.0.0 && <0.2
-    , xhc-install       >=0.1.0.0 && <0.2
-    , xhc-json          >=0.1.0.0 && <0.2
-    , xhc-lexer         >=0.1.0.0 && <0.2
-    , xhc-lir           >=0.4.1.0 && <0.5
-    , xhc-lir-opt       >=0.1.0.0 && <0.2
-    , xhc-lir-syntax    >=0.1.0.0 && <0.2
-    , xhc-native        >=0.2.1.0 && <0.3
-    , xhc-package-plan  >=0.1.0.0 && <0.2
-    , xhc-parser        >=0.3.0.0 && <0.4
-    , xhc-parser-flat   >=0.1.0.0 && <0.2
-    , xhc-repl          >=0.1.0.0 && <0.2
-    , xhc-resolve       >=0.2.0.0 && <0.3
-    , xhc-store         >=0.1.0.0 && <0.2
-    , xhc-tc            >=0.2.0.0 && <0.3
-    , xhc-th            >=0.2.0.0 && <0.3
-    , xhc-totality      >=0.2.0.0 && <0.3
-  ghc-options:     -Wall -threaded -rtsopts "-with-rtsopts=-N -M10G"
+    , xhc-artifact       >=0.1.0.0 && <0.2
+    , xhc-backend-amd64  >=0.2.0.0 && <0.3
+    , xhc-backend-arm64  >=0.2.0.0 && <0.3
+    , xhc-backend-llvm   >=0.2.1.0 && <0.3
+    , xhc-backend-wasm   >=0.2.0.0 && <0.3
+    , xhc-build          >=0.1.0.0 && <0.2
+    , xhc-cbor           >=0.1.0.0 && <0.2
+    , xhc-cubical        >=0.3.0.0 && <0.4
+    , xhc-dependent      >=0.4.0.0 && <0.5
+    , xhc-fc             >=0.2.0.0 && <0.3
+    , xhc-fc-desugar     >=0.2.0.0 && <0.3
+    , xhc-grin           >=0.3.0.0 && <0.4
+    , xhc-hackage        >=0.1.0.0 && <0.2
+    , xhc-install        >=0.1.0.0 && <0.2
+    , xhc-json           >=0.1.0.0 && <0.2
+    , xhc-lexer          >=0.1.0.0 && <0.2
+    , xhc-lir            >=0.4.1.0 && <0.5
+    , xhc-lir-opt        >=0.1.0.0 && <0.2
+    , xhc-lir-syntax     >=0.1.0.0 && <0.2
+    , xhc-native         >=0.2.1.0 && <0.3
+    , xhc-package-plan   >=0.1.0.0 && <0.2
+    , xhc-parser         >=0.3.0.0 && <0.4
+    , xhc-parser-flat    >=0.1.0.0 && <0.2
+    , xhc-repl           >=0.1.0.0 && <0.2
+    , xhc-resolve        >=0.2.0.0 && <0.3
+    , xhc-store          >=0.1.0.0 && <0.2
+    , xhc-tc             >=0.2.0.0 && <0.3
+    , xhc-th             >=0.2.0.0 && <0.3
+    , xhc-totality       >=0.2.0.0 && <0.3
+
+  ghc-options:      -Wall -threaded -rtsopts "-with-rtsopts=-N -M10G"
   default-language: GHC2021
