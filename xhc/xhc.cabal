@@ -1,12 +1,20 @@
-cabal-version: 3.0
-name:          xhc
-version:       0.5.2.0
-license:       BSD-3-Clause
-license-file:  LICENSE
-author:        Smartypants <smartypants@openfp.net>
-maintainer:    Smartypants <smartypants@openfp.net>
-synopsis:      Extensible Haskell Compiler CLI
-build-type:    Simple
+cabal-version:   3.0
+name:            xhc
+version:         0.5.2.0
+license:         BSD-3-Clause
+license-file:    LICENSE
+extra-doc-files:
+  ChangeLog.md
+  README.md
+
+author:          Smartypants <smartypants@openfp.net>
+maintainer:      Smartypants <smartypants@openfp.net>
+category:        Compiler
+synopsis:        Extensible Haskell Compiler CLI
+description:
+  Extensible Haskell Compiler CLI composing the factored xhc compiler and build-plan libraries.
+
+build-type:      Simple
 
 library
   exposed-modules:
@@ -46,7 +54,6 @@ executable xhc
 
 test-suite spec
   type:             exitcode-stdio-1.0
-  default-language: GHC2021
   hs-source-dirs:   test test-support
   main-is:          Spec.hs
   other-modules:
