@@ -8,5 +8,5 @@ library
     Public
 
   hs-source-dirs:   src
-  build-depends:    aihc-prim
+  build-depends:    xhc-prim
   default-language: Haskell2010

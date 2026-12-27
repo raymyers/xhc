@@ -1,6 +1,6 @@
 module Main where
 
-import Aihc.Entry ()
+import Xhc.Entry ()
 
 main :: IO ()
 main = pure ()

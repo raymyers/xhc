@@ -19,21 +19,13 @@ local:
         ffi = pkgs.libffi;
         xhc = hl.overrideCabal (old: {
           buildTools = (old.buildTools or [ ]) ++ [
-            pkgs.lz4
             pkgs.makeWrapper
-          ];
-          configureFlags = (old.configureFlags or [ ]) ++ [
-            "-fembed-core-libs"
-            "-f-fuzz"
           ];
           doCheck = false;
           doHaddock = false;
           enableLibraryProfiling = false;
           enableSharedLibraries = false;
           jailbreak = true;
-          preConfigure = (old.preConfigure or "") + ''
-            bash scripts/embed-core-libs.sh
-          '';
           postInstall = (old.postInstall or "") + ''
             wrapProgram "$out/bin/xhc" \
               --prefix PATH : "${
@@ -43,8 +35,8 @@ local:
                   pkgs.llvmPackages.bintools
                 ]
               }" \
+              --set-default XHC_CORE_LIBS_ROOT "${local.inputs.horizon-xhc.packages.${system}.xhc-core-libs}" \
               --set-default LANG C.UTF-8
-            ln -s xhc "$out/bin/aihc"
           '';
         }) prev.xhc;
       };
@@ -316,8 +308,8 @@ local:
                 typedef enum android_LogPriority { ANDROID_LOG_INFO = 4, ANDROID_LOG_ERROR = 6, ANDROID_LOG_FATAL = 7 } android_LogPriority;
                 int __android_log_print(int prio, const char *tag, const char *fmt, ...);
                 EOF
-                export AIHC_ANDROID_CLANG="${pkgs.llvmPackages.clang-unwrapped}/bin/clang"
-                export AIHC_ANDROID_SYSROOT="$TMPDIR/android-sysroot"
+                export XHC_ANDROID_CLANG="${pkgs.llvmPackages.clang-unwrapped}/bin/clang"
+                export XHC_ANDROID_SYSROOT="$TMPDIR/android-sysroot"
 
                 cat > "$TMPDIR/android-smoke/Main.hs" <<'EOF'
                 module Main where

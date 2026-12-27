@@ -11,7 +11,7 @@ variableCount :: Int
 variableCount = 40
 
 prefixes :: [String]
-prefixes = ["AIHC_RACE_A_", "AIHC_RACE_B_"]
+prefixes = ["XHC_RACE_A_", "XHC_RACE_B_"]
 
 names :: String -> [String]
 names prefix = [prefix ++ show index | index <- [1 .. variableCount]]

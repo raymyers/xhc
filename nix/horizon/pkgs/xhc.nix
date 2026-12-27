@@ -7,122 +7,83 @@ local:
         perSystem = { config, ... }:
           {
             horizon.pkgs.xhc = config.horizon.local.callPackage ({ mkDerivation
-              , aihc-cabal-syntax
-              , aihc-cpp
-              , array
               , async
               , base
-              , binary
               , bytestring
               , containers
-              , cryptohash-sha256
-              , crypton-x509-system
               , deepseq
               , directory
-              , ffi
               , filepath
-              , ghc-experimental
               , hedgehog
-              , http-client
-              , http-client-tls
-              , http-types
               , lib
-              , megaparsec
-              , monoidmap
               , optparse-applicative
               , prettyprinter
-              , primitive
               , process
-              , stm
-              , tar
               , tasty
               , tasty-hedgehog
               , tasty-hunit
               , temporary
-              , terminal-size
               , text
               , time
               , transformers
               , unix
-              , vector
+              , xhc-artifact
+              , xhc-backend-amd64
               , xhc-backend-arm64
               , xhc-backend-llvm
+              , xhc-backend-wasm
+              , xhc-build
+              , xhc-cbor
               , xhc-cubical
               , xhc-dependent
               , xhc-fc
+              , xhc-fc-desugar
               , xhc-grin
+              , xhc-hackage
+              , xhc-install
+              , xhc-json
+              , xhc-lexer
               , xhc-lir
+              , xhc-lir-opt
+              , xhc-lir-syntax
               , xhc-native
+              , xhc-package-plan
               , xhc-parser
+              , xhc-parser-flat
+              , xhc-repl
               , xhc-resolve
+              , xhc-store
               , xhc-tc
               , xhc-tc-solve
-              , xhc-totality
-              , zlib
-              , zstd }:
+              , xhc-th
+              , xhc-totality }:
               mkDerivation {
                 pname = "xhc";
-                version = "0.5.1.0";
+                version = "0.5.2.0";
                 src = config.horizon.local.source (local.self) "xhc";
                 passthru = {
                   cabalFile = config.horizon.local.file (local.self) "xhc/xhc.cabal";
-                  cabalSha256 = "89eab5dc5cbc2328f981c0f7daa47b3fe7e22fd0b92d30860ed531d858373c97";
+                  cabalSha256 = "3ee136a4f889b15d94d4692de9e787d0be689adabfaadc7667cd634d73ca5b23";
                 };
                 isLibrary = true;
                 isExecutable = true;
                 enableSeparateDataOutput = false;
                 libraryHaskellDepends = [
-                  aihc-cabal-syntax
-                  aihc-cpp
-                  array
-                  async
                   base
-                  binary
-                  bytestring
-                  containers
-                  cryptohash-sha256
-                  crypton-x509-system
-                  deepseq
-                  directory
-                  filepath
-                  ghc-experimental
-                  http-client
-                  http-client-tls
-                  http-types
-                  megaparsec
-                  monoidmap
                   optparse-applicative
-                  prettyprinter
-                  primitive
-                  process
-                  stm
-                  tar
-                  terminal-size
-                  text
-                  time
-                  transformers
                   unix
-                  vector
-                  xhc-backend-arm64
-                  xhc-backend-llvm
-                  xhc-cubical
-                  xhc-dependent
+                  xhc-build
+                  xhc-cbor
                   xhc-fc
                   xhc-grin
-                  xhc-lir
-                  xhc-native
-                  xhc-parser
-                  xhc-resolve
-                  xhc-tc
+                  xhc-hackage
+                  xhc-install
+                  xhc-repl
+                  xhc-store
                   xhc-tc-solve
-                  xhc-totality
-                  zlib
-                  zstd
                 ];
                 executableHaskellDepends = [ base ];
                 testHaskellDepends = [
-                  aihc-cabal-syntax
-                  aihc-cpp
                   async
                   base
                   bytestring
@@ -131,10 +92,8 @@ local:
                   directory
                   filepath
                   hedgehog
-                  optparse-applicative
                   prettyprinter
                   process
-                  tar
                   tasty
                   tasty-hedgehog
                   tasty-hunit
@@ -143,19 +102,36 @@ local:
                   time
                   transformers
                   unix
+                  xhc-artifact
+                  xhc-backend-amd64
+                  xhc-backend-arm64
+                  xhc-backend-llvm
+                  xhc-backend-wasm
+                  xhc-build
+                  xhc-cbor
                   xhc-cubical
                   xhc-dependent
                   xhc-fc
+                  xhc-fc-desugar
                   xhc-grin
+                  xhc-hackage
+                  xhc-install
+                  xhc-json
+                  xhc-lexer
                   xhc-lir
+                  xhc-lir-opt
+                  xhc-lir-syntax
+                  xhc-native
+                  xhc-package-plan
                   xhc-parser
+                  xhc-parser-flat
+                  xhc-repl
                   xhc-resolve
+                  xhc-store
                   xhc-tc
-                  xhc-tc-solve
+                  xhc-th
                   xhc-totality
-                  zlib
                 ];
-                testSystemDepends = [ ffi ];
                 enableLibraryProfiling = false;
                 enableExecutableProfiling = false;
                 doHaddock = true;
@@ -163,9 +139,8 @@ local:
                 doCheck = true;
                 doBenchmark = false;
                 hyperlinkSource = false;
-                homepage = "https://nixlab.openfp.net/xhc/xhc";
-                description = "Whole-program Haskell compiler and command-line tool";
-                license = lib.meta.getLicenseFromSpdxId "Unlicense";
+                description = "Extensible Haskell Compiler CLI";
+                license = lib.meta.getLicenseFromSpdxId "BSD-3-Clause";
                 broken = false;
               }) {};
           };

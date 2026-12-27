@@ -1,6 +1,6 @@
 module Splices (application, text, unique, recovered, dependentFile, bytes, packageFile) where
 
-import Aihc.TH.Splice (runSplice)
+import Xhc.TH.Splice (runSplice)
 import Control.Exception (IOException, try)
 import Language.Haskell.TH
 import Data.Word (Word8)

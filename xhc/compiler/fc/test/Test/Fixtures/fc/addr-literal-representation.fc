@@ -1,4 +1,0 @@
-scope 1 = "" Test
-
-val 1.vbytes :: 1.tBytes
-  = lit ("A"#1.cByteRep) :: 1.tBytes
