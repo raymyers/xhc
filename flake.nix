@@ -7,7 +7,7 @@
   };
 
   inputs = {
-    horizon-xhc.url = "git+https://nixlab.openfp.net/package-sets/haskell/horizon-xhc?ref=refs/tags/snapshots/lts/xhc-0.5.x/1";
+    horizon-xhc.url = "git+https://nixlab.openfp.net/package-sets/haskell/horizon-xhc?ref=refs/tags/snapshots/lts/xhc-0.5.x/3";
     horizon-flake-parts.url = "git+https://nixlab.openfp.net/nix/horizon-flake-parts?ref=refs/tags/0.46.1";
     nixica.url = "git+https://nixlab.openfp.net/nix/nixica?ref=refs/tags/0.13.3";
     nixpkgs.url = "github:nixos/nixpkgs?ref=refs/tags/25.11";

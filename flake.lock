@@ -1726,23 +1726,22 @@
         "ghc-common-hadrian": "ghc-common-hadrian_2",
         "haskell-make-package-set": "haskell-make-package-set_2",
         "horizon-dsl": "horizon-dsl_2",
-        "horizon-gen-nix": "horizon-gen-nix_2",
         "horizon-supported-systems": "horizon-supported-systems_5",
         "nixica": "nixica_14",
         "nixpkgs": "nixpkgs_42",
         "werrorwolf": "werrorwolf_2"
       },
       "locked": {
-        "lastModified": 1795006865,
-        "narHash": "sha256-xvx1VklmBUKjW+dr1WDfeWbY5y7f7DeqmAzudQtEOdc=",
-        "ref": "refs/tags/0.46.1",
-        "rev": "05af2315dcbe5ed429131643799f82a3414aacea",
-        "revCount": 307,
+        "lastModified": 1797589335,
+        "narHash": "sha256-PP1qAjpXuFyF7BsKybGzVPo/Bddm+LC97qblbs1uL7w=",
+        "ref": "refs/tags/0.47.0",
+        "rev": "b83ffd995a37c04a3c1a5162754620be1f7917f5",
+        "revCount": 314,
         "type": "git",
         "url": "https://nixlab.openfp.net/nix/horizon-flake-parts"
       },
       "original": {
-        "ref": "refs/tags/0.46.1",
+        "ref": "refs/tags/0.47.0",
         "type": "git",
         "url": "https://nixlab.openfp.net/nix/horizon-flake-parts"
       }
@@ -1878,23 +1877,6 @@
       }
     },
     "horizon-gen-nix": {
-      "flake": false,
-      "locked": {
-        "lastModified": 1793953249,
-        "narHash": "sha256-FaPqrRuMOtUfsNdSMXMIId/VuoMof3TqERWYCgOeDAU=",
-        "ref": "refs/tags/0.28.0",
-        "rev": "e3ab8f0c79895df4f4cd370edacfbaa9c0ca6804",
-        "revCount": 201,
-        "type": "git",
-        "url": "https://nixlab.openfp.net/horizon/horizon-gen-nix"
-      },
-      "original": {
-        "ref": "refs/tags/0.28.0",
-        "type": "git",
-        "url": "https://nixlab.openfp.net/horizon/horizon-gen-nix"
-      }
-    },
-    "horizon-gen-nix_2": {
       "flake": false,
       "locked": {
         "lastModified": 1793953249,
@@ -2401,16 +2383,16 @@
         ]
       },
       "locked": {
-        "lastModified": 1798308288,
-        "narHash": "sha256-N5C6v7qkZooJEodUN8tyAFuVWXCm2vamzF5OJDlcquk=",
-        "ref": "refs/tags/snapshots/lts/xhc-0.5.x/1",
-        "rev": "c06470ea9b1dd8bb79222296f33d1ba2aeeab30d",
-        "revCount": 16,
+        "lastModified": 1798350050,
+        "narHash": "sha256-j1T7GG8/uiJ81nhEU+T/6ng5PszaoS6wF7aLUogTmUM=",
+        "ref": "refs/tags/snapshots/lts/xhc-0.5.x/3",
+        "rev": "c773950ee538e66d29ec601b0ca9cd377e596f3d",
+        "revCount": 20,
         "type": "git",
         "url": "https://nixlab.openfp.net/package-sets/haskell/horizon-xhc"
       },
       "original": {
-        "ref": "refs/tags/snapshots/lts/xhc-0.5.x/1",
+        "ref": "refs/tags/snapshots/lts/xhc-0.5.x/3",
         "type": "git",
         "url": "https://nixlab.openfp.net/package-sets/haskell/horizon-xhc"
       }
