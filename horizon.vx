@@ -1,6 +1,10 @@
 role Project
-compiler "ghc-10.0.0.20260917"
-stage Patched
-modules
+stage Development
+compiler "xhc-0.6"
+basis (url "git+https://nixlab.openfp.net/package-sets/haskell/horizon-xhc?ref=refs/tags/snapshots/lts/xhc-0.6.x/2")
+flake (Generated Clobber)
 doJailbreak True
 local "xhc" "xhc"
+gitSubdir "xhc-install" "https://nixlab.openfp.net/xhc/xhc-install.git" (tag "0.1.1.0") "xhc-install"
+gitSubdir "xhc-build" "https://nixlab.openfp.net/xhc/xhc-build.git" (tag "0.1.2.0") "xhc-build"
+gitSubdir "xhc-repl" "https://nixlab.openfp.net/xhc/xhc-repl.git" (tag "0.1.0.2") "xhc-repl"

@@ -1,6 +1,6 @@
 cabal-version:   3.0
 name:            xhc
-version:         0.5.2.0
+version:         0.6.0.0
 license:         BSD-3-Clause
 license-file:    LICENSE
 extra-doc-files:
@@ -38,7 +38,11 @@ library
     , xhc-store             >=0.1.0.0 && <0.2
     , xhc-tc-solve          >=0.2.2.0 && <0.3
 
-  default-extensions: OverloadedStrings
+  default-extensions:
+    CubicalTypes
+    DependentTypes
+    OverloadedStrings
+
   ghc-options:        -Wall
   default-language:   GHC2021
 
