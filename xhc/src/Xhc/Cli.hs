@@ -22,12 +22,7 @@ import Xhc.Cli.Run (runRun)
 import Xhc.Cli.Splice (withSandboxedSplices, withSpliceOptions)
 import Xhc.Cli.Test (runTest)
 import Xhc.Cli.Warning (WarningOptions)
-import Xhc.Fc.Equivalence (fcOptDependentStage2Active)
-import Xhc.Fc.Normalize (fcDependentStage2Active)
-import Xhc.Grin.Gc (grinOptDependentStage2Active)
 import Xhc.Hackage.Package (showVersion, unPackageName)
-import Xhc.Stage2Flags (xhcStage2DependentActive)
-import Xhc.Tc.Solve (tcSolveDependentStage2Active)
 import Xhc.Version (xhcVersion)
 import Control.Concurrent (myThreadId, throwTo)
 import Control.Exception (Exception (..), IOException, asyncExceptionFromException, asyncExceptionToException, displayException, handle, try)
@@ -96,10 +91,9 @@ runCommand (CmdRun splices warnings hsc2hs opts) = do
   runRun (show splices <> show warnings <> show hsc2hs) change opts
 runCommand CmdVersion = do
   identity <- compilerBuildIdentity
-  let depActive = xhcStage2DependentActive && fcDependentStage2Active && fcOptDependentStage2Active && grinOptDependentStage2Active && tcSolveDependentStage2Active
   putStrLn ("xhc " <> xhcVersion)
   putStrLn ("compiler identity: " <> identity)
-  putStrLn ("dependent+cubical passes: " <> if depActive then "active (fc-syntax, fc-opt, grin-opt, tc-solve)" else "inactive (stage1-ghc)")
+  putStrLn "dependent+cubical passes: active (native -XDependentTypes -XCubicalTypes)"
 runCommand (CmdTest splices warnings hsc2hs opts) = do
   locator <- hsc2hsLocator hsc2hs (planOffline (testPlanOptions opts))
   warnNativeSplices (spliceNativePackages splices)
