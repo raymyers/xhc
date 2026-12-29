@@ -1,45 +1,39 @@
 # xhc
 
-`xhc` is a whole-program Haskell compiler driver and core-library distribution for a fork of [aihc](https://github.com/ai-haskell-compiler/aihc), factored into libraries, that adds dependent and cubical types and is built with [Horizon Haskell](https://nixlab.openfp.net/package-sets/haskell/horizon-xhc).
+**XHC** is a self-hosted Haskell compiler with native dependent types (`-XDependentTypes`), cubical types (`-XCubicalTypes`), and linear types (`-XLinearTypes`). It compiles Haskell and `.vx` programs directly to native executables for AMD64, ARM64, LLVM, and WebAssembly, erasing all type-level proofs before runtime so safety and verification carry zero execution overhead.
 
-## Packages
+See [xhc.openfp.net](https://xhc.openfp.net) for an overview, comparisons, and examples, or use [horizon-xhc](https://nixlab.openfp.net/package-sets/haskell/horizon-xhc) for prebuilt core libraries and packages.
 
-- [`xhc-parser`](https://nixlab.openfp.net/xhc/xhc-parser) — Haskell parser with `-XDependentTypes` and `-XCubicalTypes`
-- [`xhc-resolve`](https://nixlab.openfp.net/xhc/xhc-resolve) — Name resolution with value-namespace dependent type resolution
-- [`xhc-tc`](https://nixlab.openfp.net/xhc/xhc-tc) — Bidirectional type checker with `TcExtensionHooks`
-- [`xhc-totality`](https://nixlab.openfp.net/xhc/xhc-totality) — Structural recursion and exhaustiveness totality checker
-- [`xhc-dependent`](https://nixlab.openfp.net/xhc/xhc-dependent) — Dependent Haskell (`-XDependentTypes`) Pi/Sigma checking and checked source equations
-- [`xhc-cubical`](https://nixlab.openfp.net/xhc/xhc-cubical) — Two-level cubical type theory (`-XCubicalTypes`)
-- [`xhc-fc`](https://nixlab.openfp.net/xhc/xhc-fc) — System FC IR, desugaring, and optimization
-- [`xhc-grin`](https://nixlab.openfp.net/xhc/xhc-grin) — Whole-program GRIN IR, lowering, optimization, and GC
-- [`xhc-lir`](https://nixlab.openfp.net/xhc/xhc-lir) — Low-level IR, register allocation, and native lowering
-- [`xhc`](https://nixlab.openfp.net/xhc/xhc) — Compiler CLI driver, package planner, and core libraries
-- [`horizon-xhc`](https://nixlab.openfp.net/package-sets/haskell/horizon-xhc) — Horizon Haskell package set
+## Quick start
 
-## Layout
+Run or build any Cabal project with `xhc`:
 
-The `xhc` Cabal package, embedded `core-libs/`, and `scripts/embed-core-libs.sh` live in `xhc/`.
-The repository root holds the Horizon flake (`flake.nix`, `flake.lock`, and `nix/`), `horizon.vx`, generated `horizon.lock`, `cabal.project`, `nix/horizon/`, and symlinks `README.md -> xhc/README.md` and `ChangeLog.md -> xhc/ChangeLog.md`.
+```sh
+nix build git+https://nixlab.openfp.net/package-sets/haskell/horizon-xhc#xhc
+./result/bin/xhc build
+./result/bin/xhc run
+```
 
-## Building & Developing
+With `-XDependentTypes` and `-XCubicalTypes` (or `-XHC2026`), length-indexed vectors, rational units, and equational proofs are checked at compile time and stripped before lowering to machine code.
 
-### Nix
+## Compiler pipeline
 
-```bash
-nix build .#default
-nix build .#xhc
+XHC is structured as a modular library pipeline:
+
+1. **Parsing & resolution:** [`xhc-syntax`](https://nixlab.openfp.net/xhc/xhc-syntax), [`xhc-lexer`](https://nixlab.openfp.net/xhc/xhc-lexer), [`xhc-parser`](https://nixlab.openfp.net/xhc/xhc-parser), [`xhc-resolve`](https://nixlab.openfp.net/xhc/xhc-resolve)
+2. **Dependent, cubical & totality checking:** [`xhc-tc`](https://nixlab.openfp.net/xhc/xhc-tc), [`xhc-totality`](https://nixlab.openfp.net/xhc/xhc-totality), [`xhc-dependent`](https://nixlab.openfp.net/xhc/xhc-dependent), [`xhc-cubical`](https://nixlab.openfp.net/xhc/xhc-cubical)
+3. **Core & proof erasure:** [`xhc-fc`](https://nixlab.openfp.net/xhc/xhc-fc), [`xhc-fc-desugar`](https://nixlab.openfp.net/xhc/xhc-fc-desugar), [`xhc-fc-opt`](https://nixlab.openfp.net/xhc/xhc-fc-opt)
+4. **Whole-program optimization & GC:** [`xhc-grin`](https://nixlab.openfp.net/xhc/xhc-grin), [`xhc-grin-opt`](https://nixlab.openfp.net/xhc/xhc-grin-opt)
+5. **Register allocation & codegen:** [`xhc-lir`](https://nixlab.openfp.net/xhc/xhc-lir), [`xhc-lir-opt`](https://nixlab.openfp.net/xhc/xhc-lir-opt), [`xhc-backend-llvm`](https://nixlab.openfp.net/xhc/xhc-backend-llvm), [`xhc-backend-amd64`](https://nixlab.openfp.net/xhc/xhc-backend-amd64), [`xhc-backend-arm64`](https://nixlab.openfp.net/xhc/xhc-backend-arm64), [`xhc-backend-wasm`](https://nixlab.openfp.net/xhc/xhc-backend-wasm)
+6. **Driver & build tool:** [`xhc`](https://nixlab.openfp.net/xhc/xhc), [`xhc-build`](https://nixlab.openfp.net/xhc/xhc-build), [`xhc-install`](https://nixlab.openfp.net/xhc/xhc-install)
+
+## Building
+
+```sh
 nix flake check
+nix build .#xhc
 ```
 
-### Cabal
+## Credits
 
-In the development shell (`nix develop`):
-
-```bash
-cabal build all
-```
-
-## Credits & Upstream
-
-- **[aihc](https://github.com/ai-haskell-compiler/aihc)** (`ai-haskell-compiler/aihc`) — base Haskell compiler, System FC, whole-program GRIN, LIR, and native/LLVM/WASM backend pipeline.
-- **[TharkunAB](https://github.com/TharkunAB)** / **[dependent-ghc](https://github.com/TharkunAB/dependent-ghc)** — Dependent Haskell design (`-XDependentTypes`, `foreach`/`exists`, structural totality, and checked source equations).
+XHC builds on [aihc](https://github.com/ai-haskell-compiler/aihc) for its initial System FC, GRIN, and native backend pipeline, and [dependent-ghc](https://github.com/TharkunAB/dependent-ghc) for Dependent Haskell design (`foreach`/`exists`, structural totality, and checked source equations).
