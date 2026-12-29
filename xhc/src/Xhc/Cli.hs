@@ -93,7 +93,7 @@ runCommand CmdVersion = do
   identity <- compilerBuildIdentity
   putStrLn ("xhc " <> xhcVersion)
   putStrLn ("compiler identity: " <> identity)
-  putStrLn "dependent+cubical passes: active (native -XDependentTypes -XCubicalTypes)"
+  putStrLn "dependent+cubical+row passes: active (XHC2026, -XDependentTypes, -XCubicalTypes, -XRowTypes)"
 runCommand (CmdTest splices warnings hsc2hs opts) = do
   locator <- hsc2hsLocator hsc2hs (planOffline (testPlanOptions opts))
   warnNativeSplices (spliceNativePackages splices)
