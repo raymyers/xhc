@@ -1,5 +1,9 @@
 # Revision history for xhc
 
+## 0.6.0.2 -- 2026-12-29
+
+- Report `XHC2026` and `-XRowTypes` alongside `-XDependentTypes` and `-XCubicalTypes` in `xhc --version`.
+
 ## 0.6.0.1 -- 2026-12-29
 
 - Add missing `ChangeLog.md` release notes for `0.5.2.0` and `0.6.0.0`.
