@@ -1,5 +1,10 @@
 # Revision history for xhc
 
+## 0.6.0.3 -- 2026-12-29
+
+- Pin `xhc-install 0.1.1.3` (`XHC_READONLY_STORES` lookup and per-store-entry POSIX advisory locks).
+- Prebuild `xhc-rts`, `xhc-prim`, and `xhc-base` (`-O0` and `-O1`) in `nix/project.nix` and wire `XHC_READONLY_STORES` into the default wrapped `xhc` binary so fresh `--store` and sandbox invocations reuse core libraries without rebuilding `xhc-base`.
+
 ## 0.6.0.2 -- 2026-12-29
 
 - Report `XHC2026` and `-XRowTypes` alongside `-XDependentTypes` and `-XCubicalTypes` in `xhc --version`.
