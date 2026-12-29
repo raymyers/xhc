@@ -9,8 +9,8 @@ local:
       ...
     }:
     let
-      xhc = pkgs.symlinkJoin {
-        name = "xhc-wrapped-${config.packages.xhc.version or "0.6.0.0"}";
+      xhcBaseWrapped = pkgs.symlinkJoin {
+        name = "xhc-base-wrapped-${config.packages.xhc.version or "0.6.0.3"}";
         paths = [ config.packages.xhc ];
         nativeBuildInputs = [ pkgs.makeWrapper ];
         postBuild = ''
@@ -26,9 +26,51 @@ local:
             --set-default LANG C.UTF-8
         '';
       };
+
+      xhcPrebuiltCoreStore =
+        pkgs.runCommand "xhc-prebuilt-core-store-${config.packages.xhc.version or "0.6.0.3"}"
+          {
+            nativeBuildInputs = [ xhcBaseWrapped ];
+          }
+          ''
+            set -euo pipefail
+            export HOME="$TMPDIR"
+            export XDG_CACHE_HOME="$TMPDIR/cache"
+            export XDG_DATA_HOME="$TMPDIR/data"
+            unset NIX_CFLAGS_COMPILE NIX_LDFLAGS C_INCLUDE_PATH LIBRARY_PATH PKG_CONFIG_PATH NIX_CC_WRAPPER_TARGET_HOST_x86_64_unknown_linux_gnu || true
+            mkdir -p "$out" "$TMPDIR/probe"
+            cat > "$TMPDIR/probe/Main.hs" <<'EOF'
+            module Main where
+            main :: IO ()
+            main = putStrLn "ok"
+            EOF
+            cd "$TMPDIR/probe"
+            xhc build --store "$out" -O0 Main.hs --output probe-o0
+            xhc build --store "$out" -O1 Main.hs --output probe-o1
+          '';
+
+      xhc = pkgs.symlinkJoin {
+        name = "xhc-wrapped-${config.packages.xhc.version or "0.6.0.3"}";
+        paths = [ config.packages.xhc ];
+        nativeBuildInputs = [ pkgs.makeWrapper ];
+        postBuild = ''
+          wrapProgram "$out/bin/xhc" \
+            --prefix PATH : "${
+              pkgs.lib.makeBinPath [
+                pkgs.llvmPackages.clang
+                pkgs.llvmPackages.lld
+                pkgs.llvmPackages.bintools
+              ]
+            }" \
+            --set-default XHC_CORE_LIBS_ROOT "${local.inputs.horizon-xhc.packages.${system}.xhc-core-libs}" \
+            --set-default XHC_READONLY_STORES "${xhcPrebuiltCoreStore}" \
+            --set-default LANG C.UTF-8
+        '';
+      };
     in
     {
       packages.default = local.lib.mkForce xhc;
+      packages.xhc-prebuilt-core-store = xhcPrebuiltCoreStore;
 
       checks = {
         xhc-smoke = pkgs.runCommand "xhc-smoke" { nativeBuildInputs = [ xhc ]; } ''

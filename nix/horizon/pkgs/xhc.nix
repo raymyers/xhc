@@ -59,11 +59,11 @@ local:
               , xhc-totality }:
               mkDerivation {
                 pname = "xhc";
-                version = "0.6.0.0";
+                version = "0.6.0.3";
                 src = config.horizon.local.source (local.self) "xhc";
                 passthru = {
                   cabalFile = config.horizon.local.file (local.self) "xhc/xhc.cabal";
-                  cabalSha256 = "25be726b7ebbe4e3c51020009e806ec12eb1ae170bf6d388754b51cd48920662";
+                  cabalSha256 = "0a94343195c2a0608b032079fa914818c7bb3731e7007ceff5aa655a53204f3a";
                 };
                 isLibrary = true;
                 isExecutable = true;

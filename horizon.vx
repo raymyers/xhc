@@ -5,6 +5,6 @@ basis (url "git+https://nixlab.openfp.net/package-sets/haskell/horizon-xhc?ref=r
 flake (Generated Clobber)
 doJailbreak True
 local "xhc" "xhc"
-gitSubdir "xhc-install" "https://nixlab.openfp.net/xhc/xhc-install.git" (tag "0.1.1.0") "xhc-install"
+gitSubdir "xhc-install" "https://nixlab.openfp.net/xhc/xhc-install.git" (tag "0.1.1.3") "xhc-install"
 gitSubdir "xhc-build" "https://nixlab.openfp.net/xhc/xhc-build.git" (tag "0.1.2.0") "xhc-build"
 gitSubdir "xhc-repl" "https://nixlab.openfp.net/xhc/xhc-repl.git" (tag "0.1.0.2") "xhc-repl"
