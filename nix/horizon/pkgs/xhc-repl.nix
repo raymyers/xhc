@@ -37,11 +37,11 @@ local:
                 , xhc-tc }:
                 mkDerivation {
                   pname = "xhc-repl";
-                  version = "0.1.0.2";
+                  version = "0.1.0.3";
                   src = fetchgit {
                     url = "https://nixlab.openfp.net/xhc/xhc-repl.git";
-                    sha256 = "0ji0a8yfkpzx3rrjggqcmv15g1l6x2p6ygx0wj2n8p265xrzvy5x";
-                    rev = "48f3a1b32869fdb2f4f5eea3f6cd8af5943fd53c";
+                    sha256 = "0mmcgrflvg5zyxakdi0hk2q0d39drb4lh1bdk70b45k0bqw8ryrj";
+                    rev = "65c946e7bb02828e27097b03af45ca9623e60709";
                     fetchSubmodules = true;
                   };
                   postUnpack = "sourceRoot+=/xhc-repl/; echo source root reset to $sourceRoot";

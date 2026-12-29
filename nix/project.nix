@@ -100,7 +100,7 @@ local:
           mkdir -p "$TMPDIR/pos-rbac" "$TMPDIR/pos-vec" "$TMPDIR/neg-rbac" "$TMPDIR/neg-vec" "$TMPDIR/neg-refl"
 
           cat > "$TMPDIR/pos-rbac/AccessProof.hs" <<'EOF'
-          {-# LANGUAGE DataKinds, DependentTypes, EmptyCase, GADTs, NoTypeFamilies, PolyKinds, StandaloneKindSignatures #-}
+          {-# LANGUAGE DataKinds, EmptyCase, GADTs, NoTypeFamilies, PolyKinds, StandaloneKindSignatures, XHC2026 #-}
           module Main where
 
           data (a :: k) :~: (b :: k) where
@@ -276,78 +276,216 @@ local:
           export HOME="$TMPDIR"
           export XDG_CACHE_HOME="$TMPDIR/cache"
           export XDG_DATA_HOME="$TMPDIR/data"
-          mkdir -p "$TMPDIR/cubical-pos" "$TMPDIR/cubical-neg"
+          mkdir -p "$TMPDIR/funext" "$TMPDIR/univalence" "$TMPDIR/quotient" "$TMPDIR/hit-zq" "$TMPDIR/bad-boundary" "$TMPDIR/bad-recset"
 
-          cat > "$TMPDIR/cubical-pos/CubicalQuot.hs" <<'EOF'
-          {-# LANGUAGE CubicalTypes, DataKinds, DependentTypes, GADTs, PolyKinds, StandaloneKindSignatures, TypeFamilies #-}
+          cat > "$TMPDIR/funext/FunExtPath.hs" <<'EOF'
+          {-# LANGUAGE CubicalTypes, DataKinds, DependentTypes #-}
           module Main where
 
-          data (a :: k) :~: (b :: k) where
-            Refl :: a :~: a
-          infix 4 :~:
+          import Data.Cubical
 
-          data Nat = Z | S Nat
+          data Quote = Quote
 
-          data Z = Pos Nat | Neg Nat
+          pRefl :: Path 'Quote 'Quote
+          pRefl = refl
 
-          normZ :: Z -> Z
-          normZ (Neg Z) = Pos Z
-          normZ z       = z
+          pSym :: Path 'Quote 'Quote
+          pSym = sym pRefl
 
-          type family NormZ (z :: Z) :: Z where
-            NormZ ('Neg 'Z) = 'Pos 'Z
-            NormZ z         = z
+          pTrans :: Path 'Quote 'Quote
+          pTrans = trans pRefl pSym
 
-          zeroQuot :: NormZ ('Neg 'Z) :~: 'Pos 'Z
-          zeroQuot = Refl
+          idBool :: Bool -> Bool
+          idBool False = False
+          idBool True = True
 
-          data Q = Frac Int Int
+          idBool2 :: Bool -> Bool
+          idBool2 False = False
+          idBool2 True = True
 
-          eqQ :: Q -> Q -> Bool
-          eqQ (Frac p1 q1) (Frac p2 q2) = p1 * q2 == p2 * q1
+          pw :: foreach (x :: Bool) -> Path (idBool x :: Bool) (idBool2 x :: Bool)
+          pw False = refl
+          pw True = refl
+
+          fExt :: Path idBool idBool2
+          fExt = funext pw
+
+          diagPath :: Path 'I0 'I1
+          diagPath = plamH (\i -> i)
 
           main :: IO ()
-          main = case zeroQuot of
-            Refl -> case (normZ (Neg Z), eqQ (Frac 2 2) (Frac 1 1)) of
-              (Pos Z, True) -> putStrLn "cubical-quot-ok"
-              _             -> putStrLn "unexpected"
+          main = do
+            let _ = (pTrans, fExt, diagPath)
+            putStrLn "path-proof-ok"
           EOF
-          cd "$TMPDIR/cubical-pos"
-          xhc build --keep-grin CubicalQuot.hs --output cubical-pos
-          actual="$(./cubical-pos)"
-          test "$actual" = "cubical-quot-ok"
-          if grep -rnE '\b(hcomp|transp|PathP|unglue|IsOne)\b' . --include='*.grin'; then
-            echo "ERROR: cubical construct leaked into GRIN"
+          cd "$TMPDIR/funext"
+          xhc build --keep-grin FunExtPath.hs --output funext-bin
+          test "$(./funext-bin)" = "path-proof-ok"
+          if grep -rnE '\b(hcomp|transp|PathP|Path|plam|plamH|papp|pappH|funext|ua|eqSlash|recSet|Quot)\b' . --include='*.grin'; then
+            echo "ERROR: cubical construct leaked into GRIN (FunExtPath)"
             exit 1
           fi
 
-          cat > "$TMPDIR/cubical-neg/BadQuot.hs" <<'EOF'
-          {-# LANGUAGE CubicalTypes, DataKinds, DependentTypes, GADTs, PolyKinds, StandaloneKindSignatures, TypeFamilies #-}
+          cat > "$TMPDIR/univalence/UnivalenceTransport.hs" <<'EOF'
+          {-# LANGUAGE CubicalTypes, DataKinds, DependentTypes, NoImplicitPrelude #-}
           module Main where
 
-          data (a :: k) :~: (b :: k) where
-            Refl :: a :~: a
-          infix 4 :~:
+          import Data.Cubical
+          import Prelude (Bool (..), IO, print)
 
-          data Nat = Z | S Nat
+          data Bit = B0 | B1
 
-          data Z = Pos Nat | Neg Nat
+          bitToBool :: Bit -> Bool
+          bitToBool B0 = False
+          bitToBool B1 = True
 
-          type family NormZ (z :: Z) :: Z where
-            NormZ ('Neg 'Z) = 'Pos 'Z
-            NormZ z         = z
+          boolToBit :: Bool -> Bit
+          boolToBit False = B0
+          boolToBit True = B1
 
-          badQuot :: NormZ ('Neg ('S 'Z)) :~: 'Pos ('S 'Z)
-          badQuot = Refl
+          sec :: foreach (y :: Bool) -> Path (bitToBool (boolToBit y)) y
+          sec False = refl
+          sec True = refl
+
+          ret :: foreach (x :: Bit) -> Path (boolToBit (bitToBool x)) x
+          ret B0 = refl
+          ret B1 = refl
+
+          bitBoolEquiv :: Equiv Bit Bool
+          bitBoolEquiv = mkEquiv bitToBool boolToBit sec ret
+
+          main :: IO ()
+          main = print (transport (ua bitBoolEquiv) B1)
+          EOF
+          cd "$TMPDIR/univalence"
+          xhc build --keep-grin UnivalenceTransport.hs --output univalence-bin
+          test "$(./univalence-bin)" = "True"
+          if grep -rnE '\b(hcomp|transp|PathP|Path|plam|plamH|papp|pappH|funext|ua|eqSlash|recSet|Quot)\b' . --include='*.grin'; then
+            echo "ERROR: cubical construct leaked into GRIN (UnivalenceTransport)"
+            exit 1
+          fi
+
+          cat > "$TMPDIR/quotient/QuotientHit.hs" <<'EOF'
+          {-# LANGUAGE CubicalTypes, DataKinds, DependentTypes, GADTs #-}
+          module Main where
+
+          import Prelude hiding (quot)
+          import Data.Cubical
+
+          data SignedZero = PosZ | NegZ
+            deriving (Eq, Show)
+
+          data ZeroRel a b where
+            MkZeroRel :: ZeroRel 'PosZ 'NegZ
+
+          constPos :: SignedZero -> SignedZero
+          constPos PosZ = PosZ
+          constPos NegZ = PosZ
+
+          q :: Quot SignedZero ZeroRel
+          q = quot NegZ
+
+          qPath :: Path (quot PosZ :: Quot SignedZero ZeroRel) (quot NegZ :: Quot SignedZero ZeroRel)
+          qPath = eqSlash MkZeroRel
+
+          constResp :: foreach (x :: SignedZero) -> foreach (y :: SignedZero) -> ZeroRel x y -> Path (constPos x :: SignedZero) (constPos y :: SignedZero)
+          constResp PosZ NegZ MkZeroRel = refl
+
+          main :: IO ()
+          main = print (recSet constPos constResp q == PosZ)
+          EOF
+          cd "$TMPDIR/quotient"
+          xhc build --keep-grin QuotientHit.hs --output quotient-bin
+          test "$(./quotient-bin)" = "True"
+          if grep -rnE '\b(hcomp|transp|PathP|Path|plam|plamH|papp|pappH|funext|ua|eqSlash|recSet|Quot)\b' . --include='*.grin'; then
+            echo "ERROR: cubical construct leaked into GRIN (QuotientHit)"
+            exit 1
+          fi
+
+          cat > "$TMPDIR/hit-zq/HitZq.hs" <<'EOF'
+          {-# LANGUAGE CubicalTypes, DataKinds, DependentTypes, GADTs, PolyKinds, StandaloneKindSignatures #-}
+          module Main where
+
+          import Data.Cubical (I (..), i0, i1, Path, Equiv (..), ua, transport)
+          import Data.Cubical.Z (Z (..), Nat (..), normZ, zeroPath)
+          import Data.Cubical.Q (Q (..), PosInt (..), eqQ)
+          import qualified Data.Cubical.SetQuot as SQ
+
+          hit SignedZero where
+            PosZero :: SignedZero
+            NegZero :: SignedZero
+            SignedZeroEq :: I -> SignedZero
+
+          normSigned :: SignedZero -> Bool
+          normSigned PosZero          = True
+          normSigned NegZero          = True
+          normSigned (SignedZeroEq _) = True
+
+          notEquiv :: Equiv Bool Bool
+          notEquiv = MkEquiv not not
+
+          main :: IO ()
+          main = do
+            let flipped = transport (ua notEquiv) True
+                zOk     = normZ (ZeroEq i0) == Pos ZeroNat
+                qOk     = eqQ (Frac 2 (PosS Pos1)) (Frac 1 Pos1)
+                sOk     = SQ.elemQuot (2 :: Int) (SQ.unionQuot (SQ.quot [1, 2]) (SQ.quot [2, 3]))
+                hOk     = normSigned (SignedZeroEq i0) && normSigned (SignedZeroEq i1)
+                _       = zeroPath
+            if not flipped && zOk && qOk && sOk && hOk
+              then putStrLn "hit-zq-ok"
+              else putStrLn "unexpected"
+          EOF
+          cd "$TMPDIR/hit-zq"
+          xhc build --keep-grin HitZq.hs --output hit-zq-bin
+          test "$(./hit-zq-bin)" = "hit-zq-ok"
+          if grep -rnE '\b(hcomp|transp|PathP|Path|plam|plamH|papp|pappH|funext|ua|eqSlash|recSet|Quot)\b' . --include='*.grin'; then
+            echo "ERROR: cubical construct leaked into GRIN (HitZq)"
+            exit 1
+          fi
+
+          cat > "$TMPDIR/bad-boundary/BadBoundary.hs" <<'EOF'
+          {-# LANGUAGE CubicalTypes, DataKinds, DependentTypes, NoImplicitPrelude #-}
+          module Main where
+
+          import Data.Cubical
+          import Prelude (IO, putStrLn)
+
+          bad :: Path 'I0 'I0
+          bad = plamH (\i -> negI i)
 
           main :: IO ()
           main = putStrLn "should not compile"
           EOF
-          cd "$TMPDIR/cubical-neg"
-          if xhc build BadQuot.hs --output bad-quot; then
-            echo "ERROR: false quotient proof unexpectedly compiled"
+          cd "$TMPDIR/bad-boundary"
+          if xhc build BadBoundary.hs --output bad-boundary > bad-boundary.log 2>&1; then
+            echo "ERROR: invalid plamH boundary unexpectedly compiled"
             exit 1
           fi
+          grep -q "Cubical path boundary mismatch" bad-boundary.log
+
+          cat > "$TMPDIR/bad-recset/BadRecSet.hs" <<'EOF'
+          {-# LANGUAGE CubicalTypes, DataKinds, DependentTypes, GADTs #-}
+          module Main where
+
+          import Prelude hiding (quot)
+          import Data.Cubical
+
+          data SignedZero = PosZ | NegZ
+            deriving (Eq, Show)
+
+          data ZeroRel a b where
+            MkZeroRel :: ZeroRel 'PosZ 'NegZ
+
+          main :: IO ()
+          main = print (recSet (\x -> x) (\x y r -> refl) (quot NegZ :: Quot SignedZero ZeroRel) == PosZ)
+          EOF
+          cd "$TMPDIR/bad-recset"
+          if xhc build BadRecSet.hs --output bad-recset > bad-recset.log 2>&1; then
+            echo "ERROR: invalid recSet coherence unexpectedly compiled"
+            exit 1
+          fi
+          grep -q "recSet coherence error" bad-recset.log
 
           touch "$out"
         '';

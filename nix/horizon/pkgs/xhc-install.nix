@@ -64,11 +64,11 @@ local:
                 , zstd }:
                 mkDerivation {
                   pname = "xhc-install";
-                  version = "0.1.1.3";
+                  version = "0.1.1.4";
                   src = fetchgit {
                     url = "https://nixlab.openfp.net/xhc/xhc-install.git";
-                    sha256 = "1assd4wjyyr2x7fgl9s00n5fhrvrwxscbk2avhqk0rlbc78lyysc";
-                    rev = "b11f24b84c79ef28b8b1f2656319f2620b3a7604";
+                    sha256 = "0y5c6kymxw7g7019l8msp9hwmyyr0h4xwsbr91nwsi58mc1dkbfh";
+                    rev = "c83e5b8d93fb93d1024c04c6de7f21fe57a88c49";
                     fetchSubmodules = true;
                   };
                   postUnpack = "sourceRoot+=/xhc-install/; echo source root reset to $sourceRoot";
