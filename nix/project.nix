@@ -10,7 +10,7 @@ local:
     }:
     let
       xhcBaseWrapped = pkgs.symlinkJoin {
-        name = "xhc-base-wrapped-${config.packages.xhc.version or "0.6.0.3"}";
+        name = "xhc-base-wrapped-${config.packages.xhc.version or "0.6.0.4"}";
         paths = [ config.packages.xhc ];
         nativeBuildInputs = [ pkgs.makeWrapper ];
         postBuild = ''
@@ -28,7 +28,7 @@ local:
       };
 
       xhcPrebuiltCoreStore =
-        pkgs.runCommand "xhc-prebuilt-core-store-${config.packages.xhc.version or "0.6.0.3"}"
+        pkgs.runCommand "xhc-prebuilt-core-store-${config.packages.xhc.version or "0.6.0.4"}"
           {
             nativeBuildInputs = [ xhcBaseWrapped ];
           }
@@ -50,7 +50,7 @@ local:
           '';
 
       xhc = pkgs.symlinkJoin {
-        name = "xhc-wrapped-${config.packages.xhc.version or "0.6.0.3"}";
+        name = "xhc-wrapped-${config.packages.xhc.version or "0.6.0.4"}";
         paths = [ config.packages.xhc ];
         nativeBuildInputs = [ pkgs.makeWrapper ];
         postBuild = ''
@@ -97,32 +97,157 @@ local:
           export HOME="$TMPDIR"
           export XDG_CACHE_HOME="$TMPDIR/cache"
           export XDG_DATA_HOME="$TMPDIR/data"
-          mkdir -p "$TMPDIR/pos" "$TMPDIR/neg-refl"
+          mkdir -p "$TMPDIR/pos-rbac" "$TMPDIR/pos-vec" "$TMPDIR/neg-rbac" "$TMPDIR/neg-vec" "$TMPDIR/neg-refl"
 
-          cat > "$TMPDIR/pos/Main.hs" <<'EOF'
-          {-# LANGUAGE DependentTypes, DataKinds, GADTs, PolyKinds #-}
+          cat > "$TMPDIR/pos-rbac/AccessProof.hs" <<'EOF'
+          {-# LANGUAGE DataKinds, DependentTypes, EmptyCase, GADTs, NoTypeFamilies, PolyKinds, StandaloneKindSignatures #-}
           module Main where
 
-          data PropEq (a :: k) (b :: k) where
-            Refl :: PropEq x x
+          data (a :: k) :~: (b :: k) where
+            Refl :: a :~: a
+          infix 4 :~:
 
-          notB :: Bool -> Bool
-          notB False = True
-          notB True  = False
+          data Role = Guest | Developer | Maintainer | Owner
 
-          thm :: PropEq 'True 'True
-          thm = Refl
+          canWrite :: Role -> Bool
+          canWrite Guest      = False
+          canWrite Developer  = True
+          canWrite Maintainer = True
+          canWrite Owner      = True
+
+          canAdmin :: Role -> Bool
+          canAdmin Guest      = False
+          canAdmin Developer  = False
+          canAdmin Maintainer = True
+          canAdmin Owner      = True
+
+          adminCanAlwaysWrite ::
+            foreach (r :: Role) ->
+            canAdmin r :~: 'True ->
+            canWrite r :~: 'True
+          adminCanAlwaysWrite Guest      eq   = case eq of {}
+          adminCanAlwaysWrite Developer  eq   = case eq of {}
+          adminCanAlwaysWrite Maintainer Refl = Refl
+          adminCanAlwaysWrite Owner      Refl = Refl
 
           main :: IO ()
-          main = case thm of
-            Refl -> case notB False of
-              True  -> putStrLn "dependent ok"
-              False -> putStrLn "unexpected"
+          main = case adminCanAlwaysWrite Owner Refl of
+            Refl -> putStrLn "rbac-ok"
           EOF
-          cd "$TMPDIR/pos"
-          xhc build Main.hs --output dep-pos
-          actual="$(./dep-pos)"
-          test "$actual" = "dependent ok"
+          cd "$TMPDIR/pos-rbac"
+          xhc build AccessProof.hs --output dep-rbac
+          actual_rbac="$(./dep-rbac)"
+          test "$actual_rbac" = "rbac-ok"
+
+          cat > "$TMPDIR/pos-vec/Vec.hs" <<'EOF'
+          {-# LANGUAGE DataKinds, DependentTypes, GADTs, PolyKinds, StandaloneKindSignatures, TypeFamilies #-}
+          module Main where
+
+          import Data.Kind (Type)
+
+          data Nat = Z | S Nat
+
+          type family Add (m :: Nat) (n :: Nat) :: Nat where
+            Add 'Z     n = n
+            Add ('S m) n = 'S (Add m n)
+
+          data Vec (n :: Nat) (a :: Type) where
+            VNil  :: Vec 'Z a
+            VCons :: a -> Vec n a -> Vec ('S n) a
+
+          data Fin (n :: Nat) where
+            FZ :: Fin ('S n)
+            FS :: Fin n -> Fin ('S n)
+
+          vappend :: Vec m a -> Vec n a -> Vec (Add m n) a
+          vappend VNil         ys = ys
+          vappend (VCons x xs) ys = VCons x (vappend xs ys)
+
+          index :: Fin n -> Vec n a -> a
+          index FZ     (VCons x _)  = x
+          index (FS i) (VCons _ xs) = index i xs
+
+          main :: IO ()
+          main = do
+            let xs = VCons "alpha" (VCons "beta" VNil)
+                ys = VCons "gamma" VNil
+            putStrLn (index (FS (FS FZ)) (vappend xs ys))
+          EOF
+          cd "$TMPDIR/pos-vec"
+          xhc build Vec.hs --output dep-vec
+          actual_vec="$(./dep-vec)"
+          test "$actual_vec" = "gamma"
+
+          cat > "$TMPDIR/neg-rbac/BadAccessProof.hs" <<'EOF'
+          {-# LANGUAGE DataKinds, DependentTypes, EmptyCase, GADTs, NoTypeFamilies, PolyKinds, StandaloneKindSignatures #-}
+          module Main where
+
+          data (a :: k) :~: (b :: k) where
+            Refl :: a :~: a
+          infix 4 :~:
+
+          data Role = Guest | Developer | Maintainer | Owner
+
+          canWrite :: Role -> Bool
+          canWrite Guest      = False
+          canWrite Developer  = True
+          canWrite Maintainer = False
+          canWrite Owner      = True
+
+          canAdmin :: Role -> Bool
+          canAdmin Guest      = False
+          canAdmin Developer  = False
+          canAdmin Maintainer = True
+          canAdmin Owner      = True
+
+          adminCanAlwaysWrite ::
+            foreach (r :: Role) ->
+            canAdmin r :~: 'True ->
+            canWrite r :~: 'True
+          adminCanAlwaysWrite Guest      eq   = case eq of {}
+          adminCanAlwaysWrite Developer  eq   = case eq of {}
+          adminCanAlwaysWrite Maintainer Refl = Refl
+          adminCanAlwaysWrite Owner      Refl = Refl
+
+          main :: IO ()
+          main = putStrLn "should not compile"
+          EOF
+          cd "$TMPDIR/neg-rbac"
+          if xhc build BadAccessProof.hs --output bad-rbac; then
+            echo "ERROR: broken RBAC proof unexpectedly compiled"
+            exit 1
+          fi
+
+          cat > "$TMPDIR/neg-vec/OutOfBounds.hs" <<'EOF'
+          {-# LANGUAGE DataKinds, DependentTypes, GADTs, PolyKinds, StandaloneKindSignatures #-}
+          module Main where
+
+          import Data.Kind (Type)
+
+          data Nat = Z | S Nat
+
+          data Vec (n :: Nat) (a :: Type) where
+            VNil  :: Vec 'Z a
+            VCons :: a -> Vec n a -> Vec ('S n) a
+
+          data Fin (n :: Nat) where
+            FZ :: Fin ('S n)
+            FS :: Fin n -> Fin ('S n)
+
+          index :: Fin n -> Vec n a -> a
+          index FZ     (VCons x _)  = x
+          index (FS i) (VCons _ xs) = index i xs
+
+          main :: IO ()
+          main = do
+            let xs = VCons "alpha" (VCons "beta" VNil)
+            putStrLn (index (FS (FS FZ)) xs)
+          EOF
+          cd "$TMPDIR/neg-vec"
+          if xhc build OutOfBounds.hs --output bad-oob; then
+            echo "ERROR: out-of-bounds Fin index unexpectedly compiled"
+            exit 1
+          fi
 
           cat > "$TMPDIR/neg-refl/BadRefl.hs" <<'EOF'
           {-# LANGUAGE DependentTypes, DataKinds, GADTs, PolyKinds #-}
@@ -151,25 +276,76 @@ local:
           export HOME="$TMPDIR"
           export XDG_CACHE_HOME="$TMPDIR/cache"
           export XDG_DATA_HOME="$TMPDIR/data"
-          mkdir -p "$TMPDIR/cubical"
+          mkdir -p "$TMPDIR/cubical-pos" "$TMPDIR/cubical-neg"
 
-          cat > "$TMPDIR/cubical/Main.hs" <<'EOF'
-          {-# LANGUAGE CubicalTypes, DependentTypes, DataKinds, GADTs, PolyKinds #-}
+          cat > "$TMPDIR/cubical-pos/CubicalQuot.hs" <<'EOF'
+          {-# LANGUAGE CubicalTypes, DataKinds, DependentTypes, GADTs, PolyKinds, StandaloneKindSignatures, TypeFamilies #-}
           module Main where
 
-          data PropEq (a :: k) (b :: k) where
-            Refl :: PropEq x x
+          data (a :: k) :~: (b :: k) where
+            Refl :: a :~: a
+          infix 4 :~:
+
+          data Nat = Z | S Nat
+
+          data Z = Pos Nat | Neg Nat
+
+          normZ :: Z -> Z
+          normZ (Neg Z) = Pos Z
+          normZ z       = z
+
+          type family NormZ (z :: Z) :: Z where
+            NormZ ('Neg 'Z) = 'Pos 'Z
+            NormZ z         = z
+
+          zeroQuot :: NormZ ('Neg 'Z) :~: 'Pos 'Z
+          zeroQuot = Refl
+
+          data Q = Frac Int Int
+
+          eqQ :: Q -> Q -> Bool
+          eqQ (Frac p1 q1) (Frac p2 q2) = p1 * q2 == p2 * q1
 
           main :: IO ()
-          main = case (Refl :: PropEq 'True 'True) of
-            Refl -> putStrLn "cubical ok"
+          main = case zeroQuot of
+            Refl -> case (normZ (Neg Z), eqQ (Frac 2 2) (Frac 1 1)) of
+              (Pos Z, True) -> putStrLn "cubical-quot-ok"
+              _             -> putStrLn "unexpected"
           EOF
-          cd "$TMPDIR/cubical"
-          xhc build --keep-grin Main.hs --output cubical-pos
+          cd "$TMPDIR/cubical-pos"
+          xhc build --keep-grin CubicalQuot.hs --output cubical-pos
           actual="$(./cubical-pos)"
-          test "$actual" = "cubical ok"
+          test "$actual" = "cubical-quot-ok"
           if grep -rnE '\b(hcomp|transp|PathP|unglue|IsOne)\b' . --include='*.grin'; then
             echo "ERROR: cubical construct leaked into GRIN"
+            exit 1
+          fi
+
+          cat > "$TMPDIR/cubical-neg/BadQuot.hs" <<'EOF'
+          {-# LANGUAGE CubicalTypes, DataKinds, DependentTypes, GADTs, PolyKinds, StandaloneKindSignatures, TypeFamilies #-}
+          module Main where
+
+          data (a :: k) :~: (b :: k) where
+            Refl :: a :~: a
+          infix 4 :~:
+
+          data Nat = Z | S Nat
+
+          data Z = Pos Nat | Neg Nat
+
+          type family NormZ (z :: Z) :: Z where
+            NormZ ('Neg 'Z) = 'Pos 'Z
+            NormZ z         = z
+
+          badQuot :: NormZ ('Neg ('S 'Z)) :~: 'Pos ('S 'Z)
+          badQuot = Refl
+
+          main :: IO ()
+          main = putStrLn "should not compile"
+          EOF
+          cd "$TMPDIR/cubical-neg"
+          if xhc build BadQuot.hs --output bad-quot; then
+            echo "ERROR: false quotient proof unexpectedly compiled"
             exit 1
           fi
 
