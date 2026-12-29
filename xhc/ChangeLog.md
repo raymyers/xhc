@@ -1,5 +1,19 @@
 # Revision history for xhc
 
+## 0.6.0.1 -- 2026-12-29
+
+- Add missing `ChangeLog.md` release notes for `0.5.2.0` and `0.6.0.0`.
+
+## 0.6.0.0 -- 2026-12-28
+
+- Upgrade `xhc` to native `-XDependentTypes` and `-XCubicalTypes` default extensions and pin `horizon-xhc` `snapshots/lts/xhc-0.6.x/2`.
+- Retain all compiler and backend smoke checks and avoid `SIGPIPE` in the `xhc-android-arm64-smoke` `llvm-readelf` check.
+
+## 0.5.2.0 -- 2026-12-27
+
+- Rename `Aihc` modules to `Xhc`, factor compiler libraries, and adopt `quickcheck-dynamic`.
+- Pin `horizon-xhc` `snapshots/lts/xhc-0.5.x/7`, regenerate Horizon Nix expressions, and fix `cabal-check` upper bounds and package metadata.
+
 ## 0.5.1.0 -- 2026-12-27
 
 - Add `flag xhc-dependent` enabling `-XDependentTypes` and `-XCubicalTypes` in Stage 2+ builds and report active dependent+cubical compiler passes in `xhc --version`.
