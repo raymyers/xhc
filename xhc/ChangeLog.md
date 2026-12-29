@@ -1,5 +1,10 @@
 # Revision history for xhc
 
+## 0.6.0.4 -- 2026-12-29
+
+- Upgrade `xhc-dependent-smoke` to compile and run role-based access-control proofs (`NoTypeFamilies`, `foreach`, `EmptyCase`) and length-indexed `Vec`/`Fin` indexing, plus negative tests rejecting broken proofs, out-of-bounds `Fin` indexing, and false `Refl`.
+- Upgrade `xhc-cubical-smoke` to compile and run `-XCubicalTypes` signed-zero (`NormZ`) and rational quotient (`eqQ`) specifications with GRIN erasure checks and negative quotient proof rejection.
+
 ## 0.6.0.3 -- 2026-12-29
 
 - Pin `xhc-install 0.1.1.3` (`XHC_READONLY_STORES` lookup and per-store-entry POSIX advisory locks).

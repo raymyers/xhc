@@ -10,7 +10,7 @@ local:
     }:
     let
       xhcBaseWrapped = pkgs.symlinkJoin {
-        name = "xhc-base-wrapped-${config.packages.xhc.version or "0.6.0.3"}";
+        name = "xhc-base-wrapped-${config.packages.xhc.version or "0.6.0.4"}";
         paths = [ config.packages.xhc ];
         nativeBuildInputs = [ pkgs.makeWrapper ];
         postBuild = ''
@@ -28,7 +28,7 @@ local:
       };
 
       xhcPrebuiltCoreStore =
-        pkgs.runCommand "xhc-prebuilt-core-store-${config.packages.xhc.version or "0.6.0.3"}"
+        pkgs.runCommand "xhc-prebuilt-core-store-${config.packages.xhc.version or "0.6.0.4"}"
           {
             nativeBuildInputs = [ xhcBaseWrapped ];
           }
@@ -50,7 +50,7 @@ local:
           '';
 
       xhc = pkgs.symlinkJoin {
-        name = "xhc-wrapped-${config.packages.xhc.version or "0.6.0.3"}";
+        name = "xhc-wrapped-${config.packages.xhc.version or "0.6.0.4"}";
         paths = [ config.packages.xhc ];
         nativeBuildInputs = [ pkgs.makeWrapper ];
         postBuild = ''
@@ -97,32 +97,157 @@ local:
           export HOME="$TMPDIR"
           export XDG_CACHE_HOME="$TMPDIR/cache"
           export XDG_DATA_HOME="$TMPDIR/data"
-          mkdir -p "$TMPDIR/pos" "$TMPDIR/neg-refl"
+          mkdir -p "$TMPDIR/pos-rbac" "$TMPDIR/pos-vec" "$TMPDIR/neg-rbac" "$TMPDIR/neg-vec" "$TMPDIR/neg-refl"
 
-          cat > "$TMPDIR/pos/Main.hs" <<'EOF'
-          {-# LANGUAGE DependentTypes, DataKinds, GADTs, PolyKinds #-}
+          cat > "$TMPDIR/pos-rbac/AccessProof.hs" <<'EOF'
+          {-# LANGUAGE DataKinds, EmptyCase, GADTs, NoTypeFamilies, PolyKinds, StandaloneKindSignatures, XHC2026 #-}
           module Main where
 
-          data PropEq (a :: k) (b :: k) where
-            Refl :: PropEq x x
+          data (a :: k) :~: (b :: k) where
+            Refl :: a :~: a
+          infix 4 :~:
 
-          notB :: Bool -> Bool
-          notB False = True
-          notB True  = False
+          data Role = Guest | Developer | Maintainer | Owner
 
-          thm :: PropEq 'True 'True
-          thm = Refl
+          canWrite :: Role -> Bool
+          canWrite Guest      = False
+          canWrite Developer  = True
+          canWrite Maintainer = True
+          canWrite Owner      = True
+
+          canAdmin :: Role -> Bool
+          canAdmin Guest      = False
+          canAdmin Developer  = False
+          canAdmin Maintainer = True
+          canAdmin Owner      = True
+
+          adminCanAlwaysWrite ::
+            foreach (r :: Role) ->
+            canAdmin r :~: 'True ->
+            canWrite r :~: 'True
+          adminCanAlwaysWrite Guest      eq   = case eq of {}
+          adminCanAlwaysWrite Developer  eq   = case eq of {}
+          adminCanAlwaysWrite Maintainer Refl = Refl
+          adminCanAlwaysWrite Owner      Refl = Refl
 
           main :: IO ()
-          main = case thm of
-            Refl -> case notB False of
-              True  -> putStrLn "dependent ok"
-              False -> putStrLn "unexpected"
+          main = case adminCanAlwaysWrite Owner Refl of
+            Refl -> putStrLn "rbac-ok"
           EOF
-          cd "$TMPDIR/pos"
-          xhc build Main.hs --output dep-pos
-          actual="$(./dep-pos)"
-          test "$actual" = "dependent ok"
+          cd "$TMPDIR/pos-rbac"
+          xhc build AccessProof.hs --output dep-rbac
+          actual_rbac="$(./dep-rbac)"
+          test "$actual_rbac" = "rbac-ok"
+
+          cat > "$TMPDIR/pos-vec/Vec.hs" <<'EOF'
+          {-# LANGUAGE DataKinds, DependentTypes, GADTs, PolyKinds, StandaloneKindSignatures, TypeFamilies #-}
+          module Main where
+
+          import Data.Kind (Type)
+
+          data Nat = Z | S Nat
+
+          type family Add (m :: Nat) (n :: Nat) :: Nat where
+            Add 'Z     n = n
+            Add ('S m) n = 'S (Add m n)
+
+          data Vec (n :: Nat) (a :: Type) where
+            VNil  :: Vec 'Z a
+            VCons :: a -> Vec n a -> Vec ('S n) a
+
+          data Fin (n :: Nat) where
+            FZ :: Fin ('S n)
+            FS :: Fin n -> Fin ('S n)
+
+          vappend :: Vec m a -> Vec n a -> Vec (Add m n) a
+          vappend VNil         ys = ys
+          vappend (VCons x xs) ys = VCons x (vappend xs ys)
+
+          index :: Fin n -> Vec n a -> a
+          index FZ     (VCons x _)  = x
+          index (FS i) (VCons _ xs) = index i xs
+
+          main :: IO ()
+          main = do
+            let xs = VCons "alpha" (VCons "beta" VNil)
+                ys = VCons "gamma" VNil
+            putStrLn (index (FS (FS FZ)) (vappend xs ys))
+          EOF
+          cd "$TMPDIR/pos-vec"
+          xhc build Vec.hs --output dep-vec
+          actual_vec="$(./dep-vec)"
+          test "$actual_vec" = "gamma"
+
+          cat > "$TMPDIR/neg-rbac/BadAccessProof.hs" <<'EOF'
+          {-# LANGUAGE DataKinds, DependentTypes, EmptyCase, GADTs, NoTypeFamilies, PolyKinds, StandaloneKindSignatures #-}
+          module Main where
+
+          data (a :: k) :~: (b :: k) where
+            Refl :: a :~: a
+          infix 4 :~:
+
+          data Role = Guest | Developer | Maintainer | Owner
+
+          canWrite :: Role -> Bool
+          canWrite Guest      = False
+          canWrite Developer  = True
+          canWrite Maintainer = False
+          canWrite Owner      = True
+
+          canAdmin :: Role -> Bool
+          canAdmin Guest      = False
+          canAdmin Developer  = False
+          canAdmin Maintainer = True
+          canAdmin Owner      = True
+
+          adminCanAlwaysWrite ::
+            foreach (r :: Role) ->
+            canAdmin r :~: 'True ->
+            canWrite r :~: 'True
+          adminCanAlwaysWrite Guest      eq   = case eq of {}
+          adminCanAlwaysWrite Developer  eq   = case eq of {}
+          adminCanAlwaysWrite Maintainer Refl = Refl
+          adminCanAlwaysWrite Owner      Refl = Refl
+
+          main :: IO ()
+          main = putStrLn "should not compile"
+          EOF
+          cd "$TMPDIR/neg-rbac"
+          if xhc build BadAccessProof.hs --output bad-rbac; then
+            echo "ERROR: broken RBAC proof unexpectedly compiled"
+            exit 1
+          fi
+
+          cat > "$TMPDIR/neg-vec/OutOfBounds.hs" <<'EOF'
+          {-# LANGUAGE DataKinds, DependentTypes, GADTs, PolyKinds, StandaloneKindSignatures #-}
+          module Main where
+
+          import Data.Kind (Type)
+
+          data Nat = Z | S Nat
+
+          data Vec (n :: Nat) (a :: Type) where
+            VNil  :: Vec 'Z a
+            VCons :: a -> Vec n a -> Vec ('S n) a
+
+          data Fin (n :: Nat) where
+            FZ :: Fin ('S n)
+            FS :: Fin n -> Fin ('S n)
+
+          index :: Fin n -> Vec n a -> a
+          index FZ     (VCons x _)  = x
+          index (FS i) (VCons _ xs) = index i xs
+
+          main :: IO ()
+          main = do
+            let xs = VCons "alpha" (VCons "beta" VNil)
+            putStrLn (index (FS (FS FZ)) xs)
+          EOF
+          cd "$TMPDIR/neg-vec"
+          if xhc build OutOfBounds.hs --output bad-oob; then
+            echo "ERROR: out-of-bounds Fin index unexpectedly compiled"
+            exit 1
+          fi
 
           cat > "$TMPDIR/neg-refl/BadRefl.hs" <<'EOF'
           {-# LANGUAGE DependentTypes, DataKinds, GADTs, PolyKinds #-}
@@ -151,27 +276,216 @@ local:
           export HOME="$TMPDIR"
           export XDG_CACHE_HOME="$TMPDIR/cache"
           export XDG_DATA_HOME="$TMPDIR/data"
-          mkdir -p "$TMPDIR/cubical"
+          mkdir -p "$TMPDIR/funext" "$TMPDIR/univalence" "$TMPDIR/quotient" "$TMPDIR/hit-zq" "$TMPDIR/bad-boundary" "$TMPDIR/bad-recset"
 
-          cat > "$TMPDIR/cubical/Main.hs" <<'EOF'
-          {-# LANGUAGE CubicalTypes, DependentTypes, DataKinds, GADTs, PolyKinds #-}
+          cat > "$TMPDIR/funext/FunExtPath.hs" <<'EOF'
+          {-# LANGUAGE CubicalTypes, DataKinds, DependentTypes #-}
           module Main where
 
-          data PropEq (a :: k) (b :: k) where
-            Refl :: PropEq x x
+          import Data.Cubical
+
+          data Quote = Quote
+
+          pRefl :: Path 'Quote 'Quote
+          pRefl = refl
+
+          pSym :: Path 'Quote 'Quote
+          pSym = sym pRefl
+
+          pTrans :: Path 'Quote 'Quote
+          pTrans = trans pRefl pSym
+
+          idBool :: Bool -> Bool
+          idBool False = False
+          idBool True = True
+
+          idBool2 :: Bool -> Bool
+          idBool2 False = False
+          idBool2 True = True
+
+          pw :: foreach (x :: Bool) -> Path (idBool x :: Bool) (idBool2 x :: Bool)
+          pw False = refl
+          pw True = refl
+
+          fExt :: Path idBool idBool2
+          fExt = funext pw
+
+          diagPath :: Path 'I0 'I1
+          diagPath = plamH (\i -> i)
 
           main :: IO ()
-          main = case (Refl :: PropEq 'True 'True) of
-            Refl -> putStrLn "cubical ok"
+          main = do
+            let _ = (pTrans, fExt, diagPath)
+            putStrLn "path-proof-ok"
           EOF
-          cd "$TMPDIR/cubical"
-          xhc build --keep-grin Main.hs --output cubical-pos
-          actual="$(./cubical-pos)"
-          test "$actual" = "cubical ok"
-          if grep -rnE '\b(hcomp|transp|PathP|unglue|IsOne)\b' . --include='*.grin'; then
-            echo "ERROR: cubical construct leaked into GRIN"
+          cd "$TMPDIR/funext"
+          xhc build --keep-grin FunExtPath.hs --output funext-bin
+          test "$(./funext-bin)" = "path-proof-ok"
+          if grep -rnE '\b(hcomp|transp|PathP|Path|plam|plamH|papp|pappH|funext|ua|eqSlash|recSet|Quot)\b' . --include='*.grin'; then
+            echo "ERROR: cubical construct leaked into GRIN (FunExtPath)"
             exit 1
           fi
+
+          cat > "$TMPDIR/univalence/UnivalenceTransport.hs" <<'EOF'
+          {-# LANGUAGE CubicalTypes, DataKinds, DependentTypes, NoImplicitPrelude #-}
+          module Main where
+
+          import Data.Cubical
+          import Prelude (Bool (..), IO, print)
+
+          data Bit = B0 | B1
+
+          bitToBool :: Bit -> Bool
+          bitToBool B0 = False
+          bitToBool B1 = True
+
+          boolToBit :: Bool -> Bit
+          boolToBit False = B0
+          boolToBit True = B1
+
+          sec :: foreach (y :: Bool) -> Path (bitToBool (boolToBit y)) y
+          sec False = refl
+          sec True = refl
+
+          ret :: foreach (x :: Bit) -> Path (boolToBit (bitToBool x)) x
+          ret B0 = refl
+          ret B1 = refl
+
+          bitBoolEquiv :: Equiv Bit Bool
+          bitBoolEquiv = mkEquiv bitToBool boolToBit sec ret
+
+          main :: IO ()
+          main = print (transport (ua bitBoolEquiv) B1)
+          EOF
+          cd "$TMPDIR/univalence"
+          xhc build --keep-grin UnivalenceTransport.hs --output univalence-bin
+          test "$(./univalence-bin)" = "True"
+          if grep -rnE '\b(hcomp|transp|PathP|Path|plam|plamH|papp|pappH|funext|ua|eqSlash|recSet|Quot)\b' . --include='*.grin'; then
+            echo "ERROR: cubical construct leaked into GRIN (UnivalenceTransport)"
+            exit 1
+          fi
+
+          cat > "$TMPDIR/quotient/QuotientHit.hs" <<'EOF'
+          {-# LANGUAGE CubicalTypes, DataKinds, DependentTypes, GADTs #-}
+          module Main where
+
+          import Prelude hiding (quot)
+          import Data.Cubical
+
+          data SignedZero = PosZ | NegZ
+            deriving (Eq, Show)
+
+          data ZeroRel a b where
+            MkZeroRel :: ZeroRel 'PosZ 'NegZ
+
+          constPos :: SignedZero -> SignedZero
+          constPos PosZ = PosZ
+          constPos NegZ = PosZ
+
+          q :: Quot SignedZero ZeroRel
+          q = quot NegZ
+
+          qPath :: Path (quot PosZ :: Quot SignedZero ZeroRel) (quot NegZ :: Quot SignedZero ZeroRel)
+          qPath = eqSlash MkZeroRel
+
+          constResp :: foreach (x :: SignedZero) -> foreach (y :: SignedZero) -> ZeroRel x y -> Path (constPos x :: SignedZero) (constPos y :: SignedZero)
+          constResp PosZ NegZ MkZeroRel = refl
+
+          main :: IO ()
+          main = print (recSet constPos constResp q == PosZ)
+          EOF
+          cd "$TMPDIR/quotient"
+          xhc build --keep-grin QuotientHit.hs --output quotient-bin
+          test "$(./quotient-bin)" = "True"
+          if grep -rnE '\b(hcomp|transp|PathP|Path|plam|plamH|papp|pappH|funext|ua|eqSlash|recSet|Quot)\b' . --include='*.grin'; then
+            echo "ERROR: cubical construct leaked into GRIN (QuotientHit)"
+            exit 1
+          fi
+
+          cat > "$TMPDIR/hit-zq/HitZq.hs" <<'EOF'
+          {-# LANGUAGE CubicalTypes, DataKinds, DependentTypes, GADTs, PolyKinds, StandaloneKindSignatures #-}
+          module Main where
+
+          import Data.Cubical (I (..), i0, i1, Path, Equiv (..), ua, transport)
+          import Data.Cubical.Z (Z (..), Nat (..), normZ, zeroPath)
+          import Data.Cubical.Q (Q (..), PosInt (..), eqQ)
+          import qualified Data.Cubical.SetQuot as SQ
+
+          hit SignedZero where
+            PosZero :: SignedZero
+            NegZero :: SignedZero
+            SignedZeroEq :: I -> SignedZero
+
+          normSigned :: SignedZero -> Bool
+          normSigned PosZero          = True
+          normSigned NegZero          = True
+          normSigned (SignedZeroEq _) = True
+
+          notEquiv :: Equiv Bool Bool
+          notEquiv = MkEquiv not not
+
+          main :: IO ()
+          main = do
+            let flipped = transport (ua notEquiv) True
+                zOk     = normZ (ZeroEq i0) == Pos ZeroNat
+                qOk     = eqQ (Frac 2 (PosS Pos1)) (Frac 1 Pos1)
+                sOk     = SQ.elemQuot (2 :: Int) (SQ.unionQuot (SQ.quot [1, 2]) (SQ.quot [2, 3]))
+                hOk     = normSigned (SignedZeroEq i0) && normSigned (SignedZeroEq i1)
+                _       = zeroPath
+            if not flipped && zOk && qOk && sOk && hOk
+              then putStrLn "hit-zq-ok"
+              else putStrLn "unexpected"
+          EOF
+          cd "$TMPDIR/hit-zq"
+          xhc build --keep-grin HitZq.hs --output hit-zq-bin
+          test "$(./hit-zq-bin)" = "hit-zq-ok"
+          if grep -rnE '\b(hcomp|transp|PathP|Path|plam|plamH|papp|pappH|funext|ua|eqSlash|recSet|Quot)\b' . --include='*.grin'; then
+            echo "ERROR: cubical construct leaked into GRIN (HitZq)"
+            exit 1
+          fi
+
+          cat > "$TMPDIR/bad-boundary/BadBoundary.hs" <<'EOF'
+          {-# LANGUAGE CubicalTypes, DataKinds, DependentTypes, NoImplicitPrelude #-}
+          module Main where
+
+          import Data.Cubical
+          import Prelude (IO, putStrLn)
+
+          bad :: Path 'I0 'I0
+          bad = plamH (\i -> negI i)
+
+          main :: IO ()
+          main = putStrLn "should not compile"
+          EOF
+          cd "$TMPDIR/bad-boundary"
+          if xhc build BadBoundary.hs --output bad-boundary > bad-boundary.log 2>&1; then
+            echo "ERROR: invalid plamH boundary unexpectedly compiled"
+            exit 1
+          fi
+          grep -q "Cubical path boundary mismatch" bad-boundary.log
+
+          cat > "$TMPDIR/bad-recset/BadRecSet.hs" <<'EOF'
+          {-# LANGUAGE CubicalTypes, DataKinds, DependentTypes, GADTs #-}
+          module Main where
+
+          import Prelude hiding (quot)
+          import Data.Cubical
+
+          data SignedZero = PosZ | NegZ
+            deriving (Eq, Show)
+
+          data ZeroRel a b where
+            MkZeroRel :: ZeroRel 'PosZ 'NegZ
+
+          main :: IO ()
+          main = print (recSet (\x -> x) (\x y r -> refl) (quot NegZ :: Quot SignedZero ZeroRel) == PosZ)
+          EOF
+          cd "$TMPDIR/bad-recset"
+          if xhc build BadRecSet.hs --output bad-recset > bad-recset.log 2>&1; then
+            echo "ERROR: invalid recSet coherence unexpectedly compiled"
+            exit 1
+          fi
+          grep -q "recSet coherence error" bad-recset.log
 
           touch "$out"
         '';

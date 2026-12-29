@@ -15,7 +15,7 @@ local:
           inherit pkgs basePackages;
           packages = {
             xhc = {
-              version = "0.6.0.3";
+              version = "0.6.0.4";
               src = local.self + "/xhc";
               deps = filterDeps [
                 "base"
@@ -36,11 +36,11 @@ local:
               jailbreak = false;
             };
             xhc-build = {
-              version = "0.1.2.0";
+              version = "0.1.2.2";
               src = fetchgit {
                 url = "https://nixlab.openfp.net/xhc/xhc-build.git";
-                sha256 = "1krx2zzh1gfm8szyvajcvfagdizi3kp965icy9qw17dp28pfkx70";
-                rev = "953180270942663319f210077685778bd3f38a85";
+                sha256 = "1wm80i6nf2ahnq35hji4nva6irp3vbk1nwrpkj0ip3d1sh4mj213";
+                rev = "1a390c9d1fc3defe18ac2b4e30b1409ba73afc92";
                 fetchSubmodules = true;
               };
               deps = filterDeps [
@@ -80,11 +80,11 @@ local:
               jailbreak = true;
             };
             xhc-install = {
-              version = "0.1.1.3";
+              version = "0.1.1.4";
               src = fetchgit {
                 url = "https://nixlab.openfp.net/xhc/xhc-install.git";
-                sha256 = "1assd4wjyyr2x7fgl9s00n5fhrvrwxscbk2avhqk0rlbc78lyysc";
-                rev = "b11f24b84c79ef28b8b1f2656319f2620b3a7604";
+                sha256 = "0y5c6kymxw7g7019l8msp9hwmyyr0h4xwsbr91nwsi58mc1dkbfh";
+                rev = "c83e5b8d93fb93d1024c04c6de7f21fe57a88c49";
                 fetchSubmodules = true;
               };
               deps = filterDeps [
@@ -146,11 +146,11 @@ local:
               jailbreak = true;
             };
             xhc-repl = {
-              version = "0.1.0.2";
+              version = "0.1.0.3";
               src = fetchgit {
                 url = "https://nixlab.openfp.net/xhc/xhc-repl.git";
-                sha256 = "0ji0a8yfkpzx3rrjggqcmv15g1l6x2p6ygx0wj2n8p265xrzvy5x";
-                rev = "48f3a1b32869fdb2f4f5eea3f6cd8af5943fd53c";
+                sha256 = "0mmcgrflvg5zyxakdi0hk2q0d39drb4lh1bdk70b45k0bqw8ryrj";
+                rev = "65c946e7bb02828e27097b03af45ca9623e60709";
                 fetchSubmodules = true;
               };
               deps = filterDeps [

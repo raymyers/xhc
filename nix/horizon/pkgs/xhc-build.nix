@@ -42,11 +42,11 @@ local:
                 , xhc-th }:
                 mkDerivation {
                   pname = "xhc-build";
-                  version = "0.1.2.0";
+                  version = "0.1.2.2";
                   src = fetchgit {
                     url = "https://nixlab.openfp.net/xhc/xhc-build.git";
-                    sha256 = "1krx2zzh1gfm8szyvajcvfagdizi3kp965icy9qw17dp28pfkx70";
-                    rev = "953180270942663319f210077685778bd3f38a85";
+                    sha256 = "1wm80i6nf2ahnq35hji4nva6irp3vbk1nwrpkj0ip3d1sh4mj213";
+                    rev = "1a390c9d1fc3defe18ac2b4e30b1409ba73afc92";
                     fetchSubmodules = true;
                   };
                   postUnpack = "sourceRoot+=/xhc-build/; echo source root reset to $sourceRoot";
