@@ -1,5 +1,14 @@
 # Revision history for xhc
 
+## 0.6.1.0 -- 2026-12-31
+
+- Integrate `xhc-effects` (`0.1.1.0`), `xhc-measures` (`0.1.0.0`), `-XRowTypes` solver (`solveHasRow`), `WitnessCo` lowering, and pure `XHC2026` cubical laws across the compiler stack.
+- Remove unused `hedgehog` and `tasty-hedgehog` test dependencies from `xhc.cabal`.
+
+## 0.6.0.5 -- 2026-12-31
+
+- Remove unused `hedgehog` and `tasty-hedgehog` test dependencies from `xhc.cabal`.
+
 ## 0.6.0.4 -- 2026-12-29
 
 - Upgrade `xhc-dependent-smoke` to compile and run role-based access-control proofs (`NoTypeFamilies`, `foreach`, `EmptyCase`) and length-indexed `Vec`/`Fin` indexing, plus negative tests rejecting broken proofs, out-of-bounds `Fin` indexing, and false `Refl`.

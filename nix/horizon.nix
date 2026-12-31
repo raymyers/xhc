@@ -4,9 +4,8 @@ local:
     horizon.systems.supported.targets = [ "x86_64-linux" ];
     perSystem = { pkgs, system, ... }:
       let
-        inherit (pkgs) fetchurl fetchgit fetchzip;
         basePackages = builtins.getAttr "xhcPackages" (builtins.getAttr system (local.inputs.horizon-xhc.legacyPackages));
-        localNames = [ "xhc" "xhc-build" "xhc-install" "xhc-repl" ];
+        localNames = [ "xhc" ];
         filterDeps = builtins.filter (d:
           if builtins.hasAttr d basePackages
             then true
@@ -15,7 +14,7 @@ local:
           inherit pkgs basePackages;
           packages = {
             xhc = {
-              version = "0.6.0.4";
+              version = "0.6.1.0";
               src = local.self + "/xhc";
               deps = filterDeps [
                 "base"
@@ -35,171 +34,16 @@ local:
               isExecutable = true;
               jailbreak = false;
             };
-            xhc-build = {
-              version = "0.1.2.2";
-              src = fetchgit {
-                url = "https://nixlab.openfp.net/xhc/xhc-build.git";
-                sha256 = "1wm80i6nf2ahnq35hji4nva6irp3vbk1nwrpkj0ip3d1sh4mj213";
-                rev = "1a390c9d1fc3defe18ac2b4e30b1409ba73afc92";
-                fetchSubmodules = true;
-              };
-              deps = filterDeps [
-                "aihc-cabal-syntax"
-                "async"
-                "base"
-                "bytestring"
-                "containers"
-                "cryptohash-sha256"
-                "deepseq"
-                "directory"
-                "filepath"
-                "process"
-                "stm"
-                "text"
-                "time"
-                "unix"
-                "xhc-artifact"
-                "xhc-backend-wasm"
-                "xhc-cbor"
-                "xhc-doc"
-                "xhc-fc"
-                "xhc-hackage"
-                "xhc-install"
-                "xhc-lexer"
-                "xhc-lir-syntax"
-                "xhc-package-plan"
-                "xhc-parser"
-                "xhc-parser-flat"
-                "xhc-resolve"
-                "xhc-store"
-                "xhc-tc"
-                "xhc-th"
-              ];
-              isLibrary = true;
-              isExecutable = false;
-              jailbreak = true;
-            };
-            xhc-install = {
-              version = "0.1.1.4";
-              src = fetchgit {
-                url = "https://nixlab.openfp.net/xhc/xhc-install.git";
-                sha256 = "0y5c6kymxw7g7019l8msp9hwmyyr0h4xwsbr91nwsi58mc1dkbfh";
-                rev = "c83e5b8d93fb93d1024c04c6de7f21fe57a88c49";
-                fetchSubmodules = true;
-              };
-              deps = filterDeps [
-                "aihc-cabal-syntax"
-                "aihc-cpp"
-                "array"
-                "async"
-                "base"
-                "binary"
-                "bytestring"
-                "containers"
-                "cryptohash-sha256"
-                "deepseq"
-                "directory"
-                "filepath"
-                "ghc-experimental"
-                "megaparsec"
-                "monoidmap"
-                "prettyprinter"
-                "primitive"
-                "process"
-                "stm"
-                "text"
-                "time"
-                "transformers"
-                "unix"
-                "vector"
-                "xhc-artifact"
-                "xhc-backend-amd64"
-                "xhc-backend-arm64"
-                "xhc-backend-llvm"
-                "xhc-backend-wasm"
-                "xhc-cbor"
-                "xhc-cubical"
-                "xhc-dependent"
-                "xhc-doc"
-                "xhc-fc"
-                "xhc-fc-desugar"
-                "xhc-grin"
-                "xhc-hackage"
-                "xhc-lexer"
-                "xhc-lir"
-                "xhc-lir-opt"
-                "xhc-lir-syntax"
-                "xhc-native"
-                "xhc-package-plan"
-                "xhc-parser"
-                "xhc-parser-flat"
-                "xhc-resolve"
-                "xhc-store"
-                "xhc-tc"
-                "xhc-tc-solve"
-                "xhc-th"
-                "xhc-totality"
-                "zstd"
-              ];
-              isLibrary = true;
-              isExecutable = false;
-              jailbreak = true;
-            };
-            xhc-repl = {
-              version = "0.1.0.3";
-              src = fetchgit {
-                url = "https://nixlab.openfp.net/xhc/xhc-repl.git";
-                sha256 = "0mmcgrflvg5zyxakdi0hk2q0d39drb4lh1bdk70b45k0bqw8ryrj";
-                rev = "65c946e7bb02828e27097b03af45ca9623e60709";
-                fetchSubmodules = true;
-              };
-              deps = filterDeps [
-                "base"
-                "bytestring"
-                "containers"
-                "directory"
-                "filepath"
-                "process"
-                "text"
-                "unix"
-                "xhc-artifact"
-                "xhc-backend-wasm"
-                "xhc-build"
-                "xhc-cbor"
-                "xhc-doc"
-                "xhc-fc"
-                "xhc-grin"
-                "xhc-hackage"
-                "xhc-install"
-                "xhc-lexer"
-                "xhc-lir-syntax"
-                "xhc-package-plan"
-                "xhc-parser"
-                "xhc-parser-flat"
-                "xhc-resolve"
-                "xhc-store"
-                "xhc-tc"
-              ];
-              isLibrary = true;
-              isExecutable = false;
-              jailbreak = true;
-            };
           };
         };
       in {
         _module.args.pkgs = builtins.getAttr system (builtins.getAttr "legacyPackages" (local.inputs.horizon-xhc.inputs.nixpkgs or (local.inputs.horizon-flake-parts.inputs.nixpkgs)));
         packages = {
           xhc = xhcPackages.xhc;
-          xhc-build = xhcPackages.xhc-build;
-          xhc-install = xhcPackages.xhc-install;
-          xhc-repl = xhcPackages.xhc-repl;
           default = xhcPackages.xhc;
         };
         checks = {
           xhc = xhcPackages.xhc;
-          xhc-build = xhcPackages.xhc-build;
-          xhc-install = xhcPackages.xhc-install;
-          xhc-repl = xhcPackages.xhc-repl;
         };
       };
   }
