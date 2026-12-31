@@ -1,0 +1,149 @@
+From a6ac2953b17e2dac674168ca6d61002f5990acf6 Mon Sep 17 00:00:00 2001
+From: Ray Myers <3324+raymyers@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 13:21:42 -0600
+Subject: [PATCH] Find arithmetic functions by package and module
+
+The solver looked up add, mul, le, not and so on by plain name, so a function of another module with the same name got the laws of the local one. Now the functions have the same keys as the equations.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+---
+ xhc-cubical/src/Xhc/Tc/Cubical.hs | 50 ++++++++++++++++++++-----------
+ 1 file changed, 32 insertions(+), 18 deletions(-)
+
+diff --git a/xhc-cubical/src/Xhc/Tc/Cubical.hs b/xhc-cubical/src/Xhc/Tc/Cubical.hs
+index 364567d..2877891 100644
+--- a/xhc-cubical/src/Xhc/Tc/Cubical.hs
++++ b/xhc-cubical/src/Xhc/Tc/Cubical.hs
+@@ -36,6 +36,8 @@ import Xhc.Tc.Dependent.Equations
+     buildEquationMap,
+     decodeEquationsCached,
+     extractCheckedEquations,
++    globalKey,
++    keyName,
+     normalizeEquationTermWithMap,
+     unqualifiedEquations,
+   )
+@@ -663,7 +665,9 @@ solveCubicalEquality l r
+     solveVerifiedPeanoEquality :: TcType -> TcType -> TcM (Maybe Bool)
+     solveVerifiedPeanoEquality lhs rhs = do
+       encodedList <- getDependentEquations
+-      let eqMap = buildEquationMap (unqualifiedEquations (concatMap decodeEquationsCached encodedList))
++      -- The functions keep the package and the module in their keys, because a
++      -- function of another module can have the same name and other clauses.
++      let eqMap = buildEquationMap (map plainConstructors (concatMap decodeEquationsCached encodedList))
+           verifiedAdds = Map.keysSet (Map.filterWithKey isPeanoAdd eqMap)
+           verifiedMuls = Map.keysSet (Map.filterWithKey (isPeanoMul verifiedAdds) eqMap)
+           verifiedLes = Map.keysSet (Map.filterWithKey isPeanoLe eqMap)
+@@ -676,10 +680,10 @@ solveCubicalEquality l r
+           allBool = Set.unions [verifiedNots, verifiedAnds, verifiedOrs, verifiedXors]
+           mentionsAny s ty = case ty of
+             TcTyConApp tc _ args ->
+-              unqualText (TcT.tyConName tc) `Set.member` s || any (mentionsAny s) args
++              functionKey tc `Set.member` s || any (mentionsAny s) args
+             TcAppTy f a -> mentionsAny s f || mentionsAny s a
+             TcTyCon tc args ->
+-              unqualText (TcT.tyConName tc) `Set.member` s || any (mentionsAny s) args
++              functionKey tc `Set.member` s || any (mentionsAny s) args
+             _ -> False
+       peanoVerdict <-
+         if not (mentionsAny allPeano lhs || mentionsAny allPeano rhs)
+@@ -704,6 +708,16 @@ solveCubicalEquality l r
+               trySolveBoolTautology verifiedNots verifiedAnds verifiedOrs verifiedXors lhs rhs
+           | otherwise -> pure Nothing
+ 
++    functionKey tc = globalKey (TcT.tyConPackageId tc) (TcT.tyConModuleName tc) (TcT.tyConName tc)
++
++    -- The solver finds the constructors by their plain names, and checks the
++    -- data type itself.
++    plainConstructors (CheckedEquation fn pats rhs) = CheckedEquation fn (map plainTerm pats) (plainTerm rhs)
++    plainTerm term = case term of
++      EqCon c args -> EqCon (keyName c) (map plainTerm args)
++      EqApp f args -> EqApp f (map plainTerm args)
++      _ -> term
++
+     isStrictPeanoNatType :: TcType -> TcM Bool
+     isStrictPeanoNatType ty = do
+       kind <- tcTypeKind ty >>= zonkType
+@@ -726,7 +740,7 @@ solveCubicalEquality l r
+     isStrictPeanoExpr :: Set Text -> Set Text -> TcType -> TcM Bool
+     isStrictPeanoExpr adds muls ty = case unwrapPeanoApp ty of
+       Just (tc, [a, b])
+-        | let n = unqualText (TcT.tyConName tc),
++        | let n = functionKey tc,
+           n `Set.member` adds || n `Set.member` muls ->
+             (&&) <$> isStrictPeanoExpr adds muls a <*> isStrictPeanoExpr adds muls b
+       Just (tc, [a])
+@@ -740,10 +754,10 @@ solveCubicalEquality l r
+         | isTrueConName (unqualText (TcT.tyConName tc)) || isFalseConName (unqualText (TcT.tyConName tc)) ->
+             isBoolKindType ty
+       Just (tc, [x])
+-        | unqualText (TcT.tyConName tc) `Set.member` nots ->
++        | functionKey tc `Set.member` nots ->
+             isBoolExpr nots ands ors xors x
+       Just (tc, [x, y])
+-        | let n = unqualText (TcT.tyConName tc),
++        | let n = functionKey tc,
+           n `Set.member` ands || n `Set.member` ors || n `Set.member` xors ->
+             (&&) <$> isBoolExpr nots ands ors xors x <*> isBoolExpr nots ands ors xors y
+       _ -> isBoolKindType ty
+@@ -847,14 +861,14 @@ solveCubicalEquality l r
+       case (unwrapPeanoApp aTy, unwrapPeanoApp bTy) of
+         (Just (tcCmp, [x, y]), Just (tcBool, []))
+           | isTrueConName (unqualText (TcT.tyConName tcBool)) ->
+-              checkLeTrue (unqualText (TcT.tyConName tcCmp)) x y
++              checkLeTrue (functionKey tcCmp) x y
+           | isFalseConName (unqualText (TcT.tyConName tcBool)) ->
+-              checkLeFalse (unqualText (TcT.tyConName tcCmp)) x y
++              checkLeFalse (functionKey tcCmp) x y
+         (Just (tcBool, []), Just (tcCmp, [x, y]))
+           | isTrueConName (unqualText (TcT.tyConName tcBool)) ->
+-              checkLeTrue (unqualText (TcT.tyConName tcCmp)) x y
++              checkLeTrue (functionKey tcCmp) x y
+           | isFalseConName (unqualText (TcT.tyConName tcBool)) ->
+-              checkLeFalse (unqualText (TcT.tyConName tcCmp)) x y
++              checkLeFalse (functionKey tcCmp) x y
+         _ -> pure Nothing
+       where
+         px = toPeanoPoly adds muls
+@@ -893,9 +907,9 @@ solveCubicalEquality l r
+       where
+         collectBoolAtoms ty = case unwrapPeanoApp ty of
+           Just (tc, []) | isTrueConName (unqualText (TcT.tyConName tc)) || isFalseConName (unqualText (TcT.tyConName tc)) -> Map.empty
+-          Just (tc, [x]) | unqualText (TcT.tyConName tc) `Set.member` nots -> collectBoolAtoms x
++          Just (tc, [x]) | functionKey tc `Set.member` nots -> collectBoolAtoms x
+           Just (tc, [x, y])
+-            | let n = unqualText (TcT.tyConName tc)
++            | let n = functionKey tc
+                in n `Set.member` ands || n `Set.member` ors || n `Set.member` xors ->
+                 Map.union (collectBoolAtoms x) (collectBoolAtoms y)
+           _ -> Map.singleton (T.pack (show ty)) ty
+@@ -903,11 +917,11 @@ solveCubicalEquality l r
+         evalBool env ty = case unwrapPeanoApp ty of
+           Just (tc, []) | isTrueConName (unqualText (TcT.tyConName tc)) -> Just True
+           Just (tc, []) | isFalseConName (unqualText (TcT.tyConName tc)) -> Just False
+-          Just (tc, [x]) | unqualText (TcT.tyConName tc) `Set.member` nots -> not <$> evalBool env x
++          Just (tc, [x]) | functionKey tc `Set.member` nots -> not <$> evalBool env x
+           Just (tc, [x, y])
+-            | unqualText (TcT.tyConName tc) `Set.member` ands -> (&&) <$> evalBool env x <*> evalBool env y
+-            | unqualText (TcT.tyConName tc) `Set.member` ors -> (||) <$> evalBool env x <*> evalBool env y
+-            | unqualText (TcT.tyConName tc) `Set.member` xors -> (/=) <$> evalBool env x <*> evalBool env y
++            | functionKey tc `Set.member` ands -> (&&) <$> evalBool env x <*> evalBool env y
++            | functionKey tc `Set.member` ors -> (||) <$> evalBool env x <*> evalBool env y
++            | functionKey tc `Set.member` xors -> (/=) <$> evalBool env x <*> evalBool env y
+           _ -> Map.lookup (T.pack (show ty)) env
+ 
+     unwrapPeanoApp t = case t of
+@@ -926,8 +940,8 @@ solveCubicalEquality l r
+     toPeanoPoly adds muls ty = case unwrapPeanoApp ty of
+       Just (tc, []) | isZeroConName (unqualText (TcT.tyConName tc)) -> polyZero
+       Just (tc, [a]) | isSuccConName (unqualText (TcT.tyConName tc)) -> polyAdd (polyConst 1) (toPeanoPoly adds muls a)
+-      Just (tc, [a, b]) | unqualText (TcT.tyConName tc) `Set.member` adds -> polyAdd (toPeanoPoly adds muls a) (toPeanoPoly adds muls b)
+-      Just (tc, [a, b]) | unqualText (TcT.tyConName tc) `Set.member` muls -> polyMul (toPeanoPoly adds muls a) (toPeanoPoly adds muls b)
++      Just (tc, [a, b]) | functionKey tc `Set.member` adds -> polyAdd (toPeanoPoly adds muls a) (toPeanoPoly adds muls b)
++      Just (tc, [a, b]) | functionKey tc `Set.member` muls -> polyMul (toPeanoPoly adds muls a) (toPeanoPoly adds muls b)
+       _ -> polyVar (T.pack (show ty))
+ 
+     normCubical :: Int -> TcType -> TcM (Bool, TcType)
+-- 
+2.54.0
+

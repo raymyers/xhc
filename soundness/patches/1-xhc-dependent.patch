@@ -1,0 +1,36 @@
+From 4ab7fa3d1a064652af0028c0e0995efc6e58a276 Mon Sep 17 00:00:00 2001
+From: Ray Myers <3324+raymyers@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 13:21:42 -0600
+Subject: [PATCH] Keep a clause that ends in a partial constructor
+
+A clause such as f Z = S, for f :: Nat -> Nat -> Nat, gave no equation. A later clause then matched in its stead, and f Z Z evaluated to the wrong value in types. Now it gives f Z e = S e. A constructor alias without patterns still gives no equation.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+---
+ xhc-dependent/src/Xhc/Tc/Dependent/Equations.hs | 10 +++++++++-
+ 1 file changed, 9 insertions(+), 1 deletion(-)
+
+diff --git a/xhc-dependent/src/Xhc/Tc/Dependent/Equations.hs b/xhc-dependent/src/Xhc/Tc/Dependent/Equations.hs
+index 9d0e787..dfc1b2a 100644
+--- a/xhc-dependent/src/Xhc/Tc/Dependent/Equations.hs
++++ b/xhc-dependent/src/Xhc/Tc/Dependent/Equations.hs
+@@ -302,7 +302,15 @@ extractCheckedEquations mod'
+               extraCount = max 0 (fromMaybe 0 (mSelfMissing <|> mRhsMissing))
+            in if extraCount > 0
+                 then case rhsTerm of
+-                  EqCon _ _ -> []
++                  EqCon c args
++                    -- An alias of a constructor, such as quot = UnsafeQuot,
++                    -- has no other clause and gives no equation.
++                    | null patTerms -> []
++                    -- One of possibly many clauses. Leaving it out would let
++                    -- a later clause match in its stead.
++                    | otherwise ->
++                        let etaVars = map EqVar (take extraCount (filter (`Set.notMember` (patVarSet <> termVarSet rhsTerm)) ["$eta" <> T.pack (show i) | i <- [0 :: Int ..]]))
++                         in [CheckedEquation fnKey (patTerms <> etaVars) (EqCon c (args <> etaVars))]
+                   EqApp _ _ ->
+                     let usedVars = patVarSet <> termVarSet rhsTerm
+                         etaVars = take extraCount (filter (`Set.notMember` usedVars) ["$eta" <> T.pack (show i) | i <- [0 :: Int ..]])
+-- 
+2.54.0
+
