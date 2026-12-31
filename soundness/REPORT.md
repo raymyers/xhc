@@ -53,6 +53,7 @@ main = case bad1 of Refl -> case bad2 of Refl -> putStrLn "accepted"
 | 5 | Two functions named `clash` in different modules are treated as one | equations are indexed by unqualified name |
 | 6 | `(f a :~: f b) -> a :~: b`, for a function such as `half` or a `foreach` variable `f :: Nat -> Nat` | `decomposeNominalEquality` splits a given equality as if `f` were injective |
 | 7 | `bad = bad`, and functions with missing cases, as proofs | `checkModuleTotality` never runs the checker: it ends in `pure ()` |
+| 8 | `App (Px :: Nat -> *) :~: App (Px :: Bool -> *)`, for `data Px (a :: k) = Px` and `data App (f :: k -> *) = App` | `tcTypeToEqTerm` leaves out the kind arguments of a type |
 
 For 1, `normalizeEquationTermWithMap` treats "cannot tell yet" as "does not match". For 2, the `foreach` handling in `Generate/Expr/App.hs` only uses arguments that are a variable or a constructor without arguments.
 
