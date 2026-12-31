@@ -14,7 +14,7 @@ local:
           inherit pkgs basePackages;
           packages = {
             xhc = {
-              version = "0.6.1.0";
+              version = "0.6.2.0";
               src = local.self + "/xhc";
               deps = filterDeps [
                 "base"

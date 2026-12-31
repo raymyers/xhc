@@ -2366,16 +2366,16 @@
         "xhc-bootstrap": "xhc-bootstrap"
       },
       "locked": {
-        "lastModified": 1798720264,
-        "narHash": "sha256-S/YVnn6kik6ZmHk4P9/pPeoxD2HS2UfgOBKgXoAiHZU=",
-        "ref": "refs/tags/snapshots/lts/xhc-0.6.x/19",
-        "rev": "dffedb773f385f5f75620421dd9e0e12e4c61ddb",
-        "revCount": 83,
+        "lastModified": 1798736857,
+        "narHash": "sha256-7ERYc9Wk8Nq6nq+MPG1uzkIyEd2mZmvjliTtasOegnM=",
+        "ref": "refs/tags/snapshots/lts/xhc-0.6.x/28",
+        "rev": "cc13ca7a0bfb5685bc447636e2ced8b2ea539fe7",
+        "revCount": 102,
         "type": "git",
         "url": "https://nixlab.openfp.net/package-sets/haskell/horizon-xhc"
       },
       "original": {
-        "ref": "refs/tags/snapshots/lts/xhc-0.6.x/19",
+        "ref": "refs/tags/snapshots/lts/xhc-0.6.x/28",
         "type": "git",
         "url": "https://nixlab.openfp.net/package-sets/haskell/horizon-xhc"
       }
@@ -9735,16 +9735,16 @@
         "nixpkgs": "nixpkgs_177"
       },
       "locked": {
-        "lastModified": 1798588088,
-        "narHash": "sha256-IRUfR1J3FaqUt3fnblKGzfd77I5HiCeIaUXC7VUzuC4=",
-        "ref": "refs/tags/0.6.0.4",
-        "rev": "1e4506ec1ac122a5489b98bc01ed54d5b7d8375b",
-        "revCount": 3,
+        "lastModified": 1798722399,
+        "narHash": "sha256-1MrNoFLSnBI4geFcMJG/rXX7onxIZxI1lV5UNkUPN1M=",
+        "ref": "refs/tags/0.6.1.0",
+        "rev": "1bad60bee0f5838bc32e52e921a594a572e61f40",
+        "revCount": 5,
         "type": "git",
         "url": "https://nixlab.openfp.net/xhc/xhc-bootstrap"
       },
       "original": {
-        "ref": "refs/tags/0.6.0.4",
+        "ref": "refs/tags/0.6.1.0",
         "type": "git",
         "url": "https://nixlab.openfp.net/xhc/xhc-bootstrap"
       }

@@ -1,5 +1,11 @@
 # Revision history for xhc
 
+## 0.6.2.0 -- 2026-12-31
+
+- Enable opt-in `-XProofTactics` (`by simp`, `by lia`, `by ring`, `by auto`, `rewrite`, `calc`), `ifThenElse` dependent equation reduction, and promoted list/tuple/kind ergonomics.
+- Fix all 10 soundness audit findings: constrain `plamH`/`pappH`/`transp`/`elimProp`, hide raw `MkEquiv`, move unchecked row helpers to `Xhc.Row.Internal`, reject transitive type-synonym totality bypasses, require strict `Bool` kinds and 2-constructor `{Z,S}` `Nat` types in cubical/LIA solvers, keep variable-headed given equalities opaque, and enforce `-XLinearTypes` (`%1 ->`).
+- Add deterministic `xhc-perf-regression` benchmark suite (`xhc/bench/` with Vortex `baselines.vx`) and `xhc-soundness-audit` CI check.
+
 ## 0.6.1.0 -- 2026-12-31
 
 - Integrate `xhc-effects` (`0.1.1.0`), `xhc-measures` (`0.1.0.0`), `-XRowTypes` solver (`solveHasRow`), `WitnessCo` lowering, and pure `XHC2026` cubical laws across the compiler stack.
