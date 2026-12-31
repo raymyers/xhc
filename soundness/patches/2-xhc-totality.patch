@@ -1,0 +1,157 @@
+From 2785e22e07dd388c4fc2be7d69a15341b6a2b4ca Mon Sep 17 00:00:00 2001
+From: Ray Myers <3324+raymyers@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 18:47:17 -0600
+Subject: [PATCH] Add coverage witnesses and size-change termination
+
+Xhc.Totality.Coverage finds a missing clause. Xhc.Totality.SizeChange accepts mutual recursion and lexicographic orders.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+---
+ xhc-totality/src/Xhc/Totality/Coverage.hs   | 34 ++++++++++
+ xhc-totality/src/Xhc/Totality/SizeChange.hs | 73 +++++++++++++++++++++
+ xhc-totality/xhc-totality.cabal             |  6 +-
+ 3 files changed, 112 insertions(+), 1 deletion(-)
+ create mode 100644 xhc-totality/src/Xhc/Totality/Coverage.hs
+ create mode 100644 xhc-totality/src/Xhc/Totality/SizeChange.hs
+
+diff --git a/xhc-totality/src/Xhc/Totality/Coverage.hs b/xhc-totality/src/Xhc/Totality/Coverage.hs
+new file mode 100644
+index 0000000..9bea55b
+--- /dev/null
++++ b/xhc-totality/src/Xhc/Totality/Coverage.hs
+@@ -0,0 +1,34 @@
++-- | Whether a list of clauses covers every constructor form (Maranget,
++-- 2007). The check does not know the types of the indices, so it also asks
++-- for a clause that a GADT index makes impossible.
++module Xhc.Totality.Coverage
++  ( Shape (..),
++    missingClause,
++  )
++where
++
++import Data.Maybe (listToMaybe, mapMaybe)
++
++-- | A pattern: any value, or a constructor with patterns for its fields.
++data Shape c = Any | Shape c [Shape c]
++  deriving (Eq, Show)
++
++-- | A clause that no row covers, if there is one. The function gives the
++-- constructors, with their numbers of fields, of the type that a
++-- constructor belongs to. Every constructor in a row must be in its list.
++missingClause :: (Eq c) => (c -> [(c, Int)]) -> Int -> [[Shape c]] -> Maybe [Shape c]
++missingClause _ 0 rows = if null rows then Just [] else Nothing
++missingClause siblings width rows =
++  case [c | Shape c _ : _ <- rows] of
++    [] -> (Any :) <$> missingClause siblings (width - 1) [rest | Any : rest <- rows]
++    c : _ -> listToMaybe (mapMaybe split (siblings c))
++  where
++    split (c, arity) = do
++      witness <- missingClause siblings (arity + width - 1) (mapMaybe (specialize c arity) rows)
++      let (fields, rest) = splitAt arity witness
++      pure (Shape c fields : rest)
++    specialize c arity row =
++      case row of
++        Any : rest -> Just (replicate arity Any <> rest)
++        Shape c' fields : rest | c == c', length fields == arity -> Just (fields <> rest)
++        _ -> Nothing
+diff --git a/xhc-totality/src/Xhc/Totality/SizeChange.hs b/xhc-totality/src/Xhc/Totality/SizeChange.hs
+new file mode 100644
+index 0000000..e8baac2
+--- /dev/null
++++ b/xhc-totality/src/Xhc/Totality/SizeChange.hs
+@@ -0,0 +1,73 @@
++-- | Size-change termination (Lee, Jones and Ben-Amram, 2001).
++--
++-- Each call says how the arguments of the called function relate to the
++-- parameters of the caller. A group of functions ends on every input when
++-- each loop of calls makes some argument strictly smaller. This accepts
++-- mutual recursion and lexicographic orders without an annotation.
++module Xhc.Totality.SizeChange
++  ( SizeGraph,
++    Call (..),
++    checkSizeChange,
++  )
++where
++
++import Data.Map.Strict (Map)
++import Data.Map.Strict qualified as Map
++import Data.Set qualified as Set
++
++-- | From (parameter of the caller, parameter of the called function) to
++-- whether the argument is strictly smaller. Without an entry, nothing is
++-- known. An entry with False means that the argument is not larger.
++type SizeGraph = Map (Int, Int) Bool
++
++data Call f = Call
++  { callFrom :: !f,
++    callTo :: !f,
++    callGraph :: !SizeGraph
++  }
++  deriving (Eq, Ord, Show)
++
++-- | The functions with a loop of calls that no argument is seen to end.
++-- 'Nothing' means that there were too many graphs to decide.
++checkSizeChange :: (Ord f) => [Call f] -> Maybe [f]
++checkSizeChange calls = failures <$> close start (Set.toList start)
++  where
++    start = Set.fromList (filter onLoop calls)
++    -- Only a call from which its caller can be reached again is on a loop.
++    onLoop call = Set.member (callFrom call) (reach Set.empty [callTo call])
++    successors = Map.fromListWith (<>) [(callFrom call, [callTo call]) | call <- calls]
++    reach seen [] = seen
++    reach seen (f : rest)
++      | Set.member f seen = reach seen rest
++      | otherwise = reach (Set.insert f seen) (Map.findWithDefault [] f successors <> rest)
++    startFrom = Map.fromListWith (<>) [(callFrom call, [call]) | call <- Set.toList start]
++    close seen [] = Just seen
++    close seen (call : pending)
++      | Set.size seen > 20000 = Nothing
++      | otherwise =
++          let new =
++                Set.fromList
++                  [ joined
++                  | next <- Map.findWithDefault [] (callTo call) startFrom,
++                    let joined = Call (callFrom call) (callTo next) (compose (callGraph call) (callGraph next)),
++                    Set.notMember joined seen
++                  ]
++           in close (Set.union seen new) (Set.toList new <> pending)
++    failures closed =
++      Set.toList . Set.fromList $
++        [ callFrom call
++        | call <- Set.toList closed,
++          callFrom call == callTo call,
++          compose (callGraph call) (callGraph call) == callGraph call,
++          not (or [strict | ((from, to), strict) <- Map.toList (callGraph call), from == to])
++        ]
++
++compose :: SizeGraph -> SizeGraph -> SizeGraph
++compose first second =
++  Map.fromListWith
++    (||)
++    [ ((from, to), strict || strict')
++    | ((from, middle), strict) <- Map.toList first,
++      ((middle', to), strict') <- Map.toList second,
++      middle == middle'
++    ]
+diff --git a/xhc-totality/xhc-totality.cabal b/xhc-totality/xhc-totality.cabal
+index 8ed0a02..2ac2fad 100644
+--- a/xhc-totality/xhc-totality.cabal
++++ b/xhc-totality/xhc-totality.cabal
+@@ -20,7 +20,11 @@ extra-doc-files:
+   README.md
+ 
+ library
+-  exposed-modules:  Xhc.Totality
++  exposed-modules:
++    Xhc.Totality
++    Xhc.Totality.Coverage
++    Xhc.Totality.SizeChange
++
+   hs-source-dirs:   src
+   build-depends:
+     , base        >=4.19 && <5
+
+base-commit: 61f8a25b6564f7835f6c2e95746bc9e43dcb1ffc
+-- 
+2.54.0
+

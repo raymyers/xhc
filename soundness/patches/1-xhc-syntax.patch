@@ -1,0 +1,29 @@
+From 19b04209e37f3ec5bc68de99bbcf4ee3a3be66c8 Mon Sep 17 00:00:00 2001
+From: Ray Myers <3324+raymyers@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 18:47:17 -0600
+Subject: [PATCH] Add the TotalityChecking extension
+
+The extension turns on the totality check of xhc-dependent for one module.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+---
+ xhc-syntax/src/Xhc/Parser/Syntax/Core.hs | 1 +
+ 1 file changed, 1 insertion(+)
+
+diff --git a/xhc-syntax/src/Xhc/Parser/Syntax/Core.hs b/xhc-syntax/src/Xhc/Parser/Syntax/Core.hs
+index 6ef83d9..ff116b3 100644
+--- a/xhc-syntax/src/Xhc/Parser/Syntax/Core.hs
++++ b/xhc-syntax/src/Xhc/Parser/Syntax/Core.hs
+@@ -325,6 +325,7 @@ data Extension
+   | StrictData
+   | TemplateHaskell
+   | TemplateHaskellQuotes
++  | TotalityChecking
+   | TraditionalRecordSyntax
+   | TransformListComp
+   | Trustworthy
+
+base-commit: 817fa9bb1882c1b6d1424cd356d4ccbfa336f409
+-- 
+2.54.0
+

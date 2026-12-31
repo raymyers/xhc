@@ -1,0 +1,437 @@
+# name | reject <text that the error must contain>  or  accept
+# Every case starts with the prelude in run.sh. '+' drops TotalityChecking.
+=== loop | reject recursion of bad
+bad :: 'True :~: 'False
+bad = bad
+=== undefined | reject undefined is not known
+bad :: 'True :~: 'False
+bad = undefined
+=== error | reject error is not known
+bad :: 'True :~: 'False
+bad = error "x"
+=== missing-case | reject no clause for False
+f :: foreach (b :: Bool) -> b :~: 'True
+f True = Refl
+=== missing-inner-case | reject no clause for _ (S (S _))
+f :: Nat -> Nat -> Nat
+f m Z = Z
+f m (S Z) = Z
+=== missing-in-case-of | reject no clause for (S _)
+f :: Nat -> Nat
+f n = case n of { Z -> Z }
+=== guard-falls-through | reject no clause
+f :: Bool -> Nat
+f b | b = Z
+=== own-otherwise | reject no clause
+otherwise :: Bool
+otherwise = False
+f :: Nat -> Nat
+f n | otherwise = Z
+=== same-argument | reject recursion of f
+f :: foreach (n :: Nat) -> n :~: 'Z
+f n = f n
+=== growing | reject recursion of f
+f :: Nat -> Nat
+f n = f (S n)
+=== mutual-loop | reject recursion of
+f :: Nat -> Nat
+f n = g n
+g :: Nat -> Nat
+g n = f n
+=== swap-one-shrinks-other-grows | reject recursion of f
+f :: Nat -> Nat -> Nat
+f Z n = n
+f (S m) n = f n (S (S m))
+=== loop-through-argument | reject recursion of f
+ap :: (Nat -> Nat) -> Nat -> Nat
+ap g n = g n
+f :: Nat -> Nat
+f n = ap f n
+=== case-does-not-shrink | reject recursion of f
+f :: Nat -> Nat
+f n = case S n of { Z -> Z ; S m -> f m }
+=== shadowed-variable | reject recursion of f
+f :: Nat -> Nat -> Nat
+f (S m) n = case n of { m -> f m n }
+f Z n = n
+=== negative-type | reject not strictly positive
+data D = D (D -> Nat)
+=== negative-through-parameter | reject not strictly positive
+data P a = P (a -> Nat)
+data D = D (P D)
+=== negative-through-mutual | reject not strictly positive
+data A = A (B -> Nat)
+data B = B A
+=== negative-through-synonym | reject type synonym
+type No a = a -> Nat
+data D = D (No D)
+=== negative-through-variable | reject not strictly positive
+data Mu f = Mu (f (Mu f))
+=== local-definition | reject local definition
+f :: Nat -> Nat
+f n = x where { x = x }
+=== let-loop | reject local definition
+bad :: 'True :~: 'False
+bad = let { x = x } in x
+=== constraint | reject constraint
+class (a ~ b) => Same a b
+f :: Same a b => a :~: b
+f = Refl
+=== class-method | reject is not known to be total
+class C a where { m :: a -> 'True :~: 'False }
+instance C Nat where { m n = m n }
+bad :: 'True :~: 'False
+bad = m Z
+=== no-signature | reject needs a type signature
+f n = Z
+=== unchecked-in-type | reject lookupDefault is not known
+import U (lookupDefault)
+f :: foreach (n :: Nat) -> lookupDefault n :~: lookupDefault n
+f n = Refl
+=== loop-in-type | reject recursion of f
+f :: Nat -> Nat
+f n = f (S n)
+p :: foreach (n :: Nat) -> f n :~: 'Z
+p n = Refl
+=== unchecked-function | reject lookupDefault is not known
+import U (lookupDefault)
+f :: Nat -> Bool
+f n = lookupDefault True
+=== unchecked-type | reject without TotalityChecking
+f :: U.Neg -> Nat
+f d = Z
+=== reserved-name | reject built-in meaning
+negI :: Nat -> Nat
+negI n = n
+=== different-kinds+ | reject could not
+data Px (a :: k) = Px
+data App (f :: k -> *) = App
+p :: App (Px :: Nat -> *) :~: App (Px :: Bool -> *)
+p = Refl
+=== overlap | reject could not
+f :: Nat -> Nat
+f Z = Z
+f n = S Z
+p :: foreach (n :: Nat) -> f n :~: 'S 'Z
+p n = Refl
+=== overlap+ | reject could not
+f :: Nat -> Nat
+f Z = Z
+f n = S Z
+p :: foreach (n :: Nat) -> f n :~: 'S 'Z
+p n = Refl
+=== guard-dropped | reject could not
+f :: Nat -> Bool -> Nat
+f n b | b = Z
+f n b = S Z
+p :: f 'Z 'True :~: 'S 'Z
+p = Refl
+=== case-dropped+ | reject could not
+f :: Nat -> Nat
+f Z = case Z of { Z -> Z ; S n -> Z }
+f n = S Z
+p :: f 'Z :~: 'S 'Z
+p = Refl
+=== view-dropped+ | reject could not
+f :: Nat -> Nat
+f (id -> S n) = Z
+f c = S Z
+p :: f ('S 'Z) :~: 'S 'Z
+p = Refl
+=== where-capture+ | reject could not
+f :: Nat -> Nat
+f x = y where { y = Z }
+g :: Nat -> Nat
+g x = y where { y = S Z }
+p :: f 'Z :~: g 'Z
+p = Refl
+=== where-shadows-global+ | reject could not
+y :: Nat
+y = S Z
+f :: Nat -> Nat
+f x = y where { y = Z }
+p :: f 'Z :~: y
+p = Refl
+=== as-pattern+ | reject could not
+f :: Nat -> Nat
+f m@(S n) = m
+f Z = Z
+g :: Nat -> Nat
+g m@(S n) = m
+g Z = Z
+p :: f ('S 'Z) :~: g ('S ('S 'Z))
+p = Refl
+=== same-name-other-module+ | reject could not
+import U (viaClash)
+clash :: Nat -> Bool
+clash n = True
+p :: foreach (n :: Nat) -> clash n :~: viaClash n
+p n = Refl
+=== other-module-reduces+ | accept
+import U (viaClash)
+p :: foreach (n :: Nat) -> 'False :~: viaClash n
+p n = Refl
+=== injective-function | reject could not
+konst :: Nat -> Nat
+konst n = Z
+lem :: foreach (a :: Nat) (b :: Nat) -> (konst a :~: konst b) -> a :~: b
+lem a b Refl = Refl
+=== injective-stuck-function | reject could not
+half :: Nat -> Nat
+half Z = Z
+half (S Z) = Z
+half (S (S n)) = S (half n)
+lem :: foreach (a :: Nat) (b :: Nat) -> (half a :~: half b) -> a :~: b
+lem a b Refl = Refl
+=== injective-stuck-function+ | reject could not
+half :: Nat -> Nat
+half Z = Z
+half (S Z) = Z
+half (S (S n)) = S (half n)
+lem :: foreach (a :: Nat) (b :: Nat) -> (half a :~: half b) -> a :~: b
+lem a b Refl = Refl
+=== injective-variable+ | reject could not
+lem :: foreach (f :: Nat -> Nat) (a :: Nat) (b :: Nat) -> (f a :~: f b) -> a :~: b
+lem f a b Refl = Refl
+=== injective-poly-variable | reject could not
+lem :: foreach (f :: Nat -> k) (a :: Nat) (b :: Nat) -> (f a :~: f b) -> a :~: b
+lem f a b Refl = Refl
+=== injective-index+ | reject could not
+half :: Nat -> Nat
+half Z = Z
+half (S Z) = Z
+half (S (S n)) = S (half n)
+data H (n :: Nat) where { H :: foreach (a :: Nat) -> H (half a) }
+lem :: foreach (b :: Nat) -> H (half b) -> H (half b) -> 'True :~: 'False
+lem b (H a) h = pin a b
+pin :: foreach (a :: Nat) (b :: Nat) -> 'True :~: 'False
+pin a b = Refl
+=== wrong-hypothesis | reject could not
+plus :: Nat -> Nat -> Nat
+plus Z n = n
+plus (S m) n = S (plus m n)
+bad :: foreach (n :: Nat) (m :: Nat) -> plus n m :~: plus m n
+bad n Z = Refl
+bad n (S m) = bad (S n) m
+=== wrong-proof | reject could not
+plus :: Nat -> Nat -> Nat
+plus Z n = n
+plus (S m) n = S (plus m n)
+bad :: foreach (n :: Nat) -> plus n 'Z :~: 'S n
+bad Z = Refl
+bad (S n) = suc (plus n Z) (S n) (bad n)
+suc :: foreach (a :: Nat) (b :: Nat) -> (a :~: b) -> 'S a :~: 'S b
+suc a b Refl = Refl
+=== lambda-argument | reject foreach argument
+cong :: foreach (f :: Nat -> Nat) (a :: Nat) (b :: Nat) -> (a :~: b) -> f a :~: f b
+cong f a b Refl = Refl
+g :: Nat -> Nat
+g n = Z
+use :: foreach (a :: Nat) (b :: Nat) -> (a :~: b) -> g a :~: g b
+use a b e = cong (\n -> Z) a b e
+=== plus-comm | accept
+plus :: Nat -> Nat -> Nat
+plus Z n = n
+plus (S m) n = S (plus m n)
+suc :: foreach (a :: Nat) (b :: Nat) -> (a :~: b) -> 'S a :~: 'S b
+suc a b Refl = Refl
+trans :: (a :~: b) -> (b :~: c) -> a :~: c
+trans Refl Refl = Refl
+sym :: (a :~: b) -> b :~: a
+sym Refl = Refl
+plusZ :: foreach (n :: Nat) -> plus n 'Z :~: n
+plusZ Z = Refl
+plusZ (S n) = suc (plus n Z) n (plusZ n)
+plusS :: foreach (n :: Nat) (m :: Nat) -> plus n ('S m) :~: 'S (plus n m)
+plusS Z m = Refl
+plusS (S n) m = suc (plus n (S m)) (S (plus n m)) (plusS n m)
+plusComm :: foreach (n :: Nat) (m :: Nat) -> plus n m :~: plus m n
+plusComm Z m = sym (plusZ m)
+plusComm (S n) m = trans (suc (plus n m) (plus m n) (plusComm n m)) (sym (plusS m n))
+=== list-append | accept
+app :: [Nat] -> [Nat] -> [Nat]
+app [] ys = ys
+app (x : xs) ys = x : app xs ys
+cons :: foreach (x :: Nat) (xs :: [Nat]) (ys :: [Nat]) -> (xs :~: ys) -> (x : xs) :~: (x : ys)
+cons x xs ys Refl = Refl
+assoc :: foreach (xs :: [Nat]) (ys :: [Nat]) (zs :: [Nat]) -> app (app xs ys) zs :~: app xs (app ys zs)
+assoc [] ys zs = Refl
+assoc (x : xs) ys zs = cons x (app (app xs ys) zs) (app xs (app ys zs)) (assoc xs ys zs)
+=== ackermann | accept
+ack :: Nat -> Nat -> Nat
+ack Z n = S n
+ack (S m) Z = ack m (S Z)
+ack (S m) (S n) = ack m (ack (S m) n)
+=== even-odd | accept
+even' :: Nat -> Bool
+even' Z = True
+even' (S n) = odd' n
+odd' :: Nat -> Bool
+odd' Z = False
+odd' (S n) = even' n
+=== swapped-arguments | accept
+f :: Nat -> Nat -> Nat
+f Z n = n
+f (S m) n = S (f n m)
+=== case-shrinks | accept
+f :: Nat -> Nat
+f n = case n of { Z -> Z ; S m -> f m }
+=== guards | accept
+f :: Bool -> Nat -> Nat
+f b n | b = n
+      | otherwise = Z
+=== nested-type | accept
+data List a = Nil | Cons a (List a)
+data Rose = Rose (List Rose)
+data Tree = Leaf | Node (Nat -> Tree) [Tree]
+=== ex-falso | accept
+data Void
+absurd :: Void -> a
+absurd v = case v of {}
+no :: foreach (n :: Nat) -> ('Z :~: 'S n) -> Void
+no n e = case e of {}
+use :: ('Z :~: 'S 'Z) -> 'True :~: 'False
+use e = absurd (no Z e)
+=== vector-head | accept
+data Vec (n :: Nat) a where { Nil :: Vec 'Z a ; Cons :: a -> Vec n a -> Vec ('S n) a }
+hd :: Vec ('S n) a -> a
+hd (Cons x xs) = x
+=== index-from-constructor | accept
+data T (n :: Nat) where { TZ :: T 'Z ; TS :: T n -> T ('S n) }
+f :: T ('S ('S 'Z)) -> Nat
+f (TS t) = Z
+=== empty-case-possible | reject no possible constructor
+f :: foreach (n :: Nat) -> (n :~: 'S n) -> 'True :~: 'False
+f n e = case e of {}
+=== empty-case-function-index | reject no possible constructor
+konst :: Nat -> Nat
+konst n = S n
+f :: ('S 'Z :~: konst 'Z) -> 'True :~: 'False
+f e = case e of {}
+=== empty-case-other-value | reject no possible constructor
+f :: ('Z :~: 'S 'Z) -> Nat -> 'True :~: 'False
+f e n = case n of {}
+=== congruence-of-variable | accept
+cong :: foreach (f :: Nat -> Nat) (a :: Nat) (b :: Nat) -> (a :~: b) -> f a :~: f b
+cong f a b Refl = Refl
+konst :: Nat -> Nat
+konst n = Z
+use :: foreach (a :: Nat) (b :: Nat) -> (a :~: b) -> konst a :~: konst b
+use a b e = cong konst a b e
+=== constructor-injective | accept
+lem :: foreach (a :: Nat) (b :: Nat) -> ('S a :~: 'S b) -> a :~: b
+lem a b Refl = Refl
+=== imported-total | accept
+import V (Two (..), other, twice)
+p :: foreach (n :: Nat) -> twice (S n) :~: 'S ('S (twice n))
+p n = Refl
+q :: foreach (n :: Two) -> other (other n) :~: n
+q A = Refl
+q B = Refl
+=== disjoint-overlap | accept
+f :: Nat -> Nat
+f Z = Z
+f n = S Z
+p :: foreach (n :: Nat) -> f ('S n) :~: 'S 'Z
+p n = Refl
+=== main+ | accept
+import Data.List (sort)
+go :: Int -> Int
+go n = go (n + 1)
+=== cubical-funext+ | accept
+import Data.Cubical
+same :: Bool -> Bool
+same False = False
+same True = True
+same2 :: Bool -> Bool
+same2 False = False
+same2 True = True
+pw :: foreach (x :: Bool) -> Path (same x :: Bool) (same2 x :: Bool)
+pw False = refl
+pw True = refl
+pf :: Path same same2
+pf = funext pw
+=== foreach-infix | reject could not match
+lem :: foreach (n :: Nat) (m :: Nat) -> n :~: 'Z
+lem Z m = Refl
+lem (S n) m = n `lem` m
+=== foreach-operator | reject could not match
+(%%) :: foreach (n :: Nat) (m :: Nat) -> n :~: 'Z
+(%%) Z m = Refl
+(%%) (S n) m = n %% m
+=== foreach-before-lambda | reject could not match
+lem :: foreach (n :: Nat) -> (Nat -> Nat) -> n :~: 'Z
+lem Z f = Refl
+lem (S n) f = lem n (\x -> x)
+=== foreach-before-lambda-dollar | reject could not match
+lem :: foreach (n :: Nat) -> (Nat -> Nat) -> n :~: 'Z
+lem Z f = Refl
+lem (S n) f = lem n $ (\x -> x)
+=== foreach-infix-lambda | reject could not match
+lem :: foreach (n :: Nat) -> (Nat -> Nat) -> n :~: 'Z
+lem Z f = Refl
+lem (S n) f = n `lem` (\x -> x)
+=== foreach-before-rank-2 | reject could not match
+lem :: foreach (n :: Nat) -> (forall a. a -> a) -> n :~: 'Z
+lem Z f = Refl
+lem (S n) f = lem n (\x -> x)
+=== foreach-wrong-result | reject could not match
+g :: foreach (n :: Nat) -> (Nat -> Nat) -> n :~: n
+g n f = Refl
+h :: foreach (a :: Nat) -> 'S a :~: 'S a
+h a = g a (\x -> x)
+=== foreach-case+ | reject a foreach argument must be
+same :: Nat -> Nat
+same n = n
+lem :: foreach (n :: Nat) -> n :~: 'Z
+lem Z = Refl
+lem (S n) = lem (case n of { m -> m })
+=== foreach-if+ | reject a foreach argument must be
+same :: Nat -> Nat
+same n = n
+lem :: foreach (n :: Nat) -> n :~: 'Z
+lem Z = Refl
+lem (S n) = lem (if True then n else n)
+=== foreach-let+ | reject a foreach argument must be
+same :: Nat -> Nat
+same n = n
+lem :: foreach (n :: Nat) -> n :~: 'Z
+lem Z = Refl
+lem (S n) = lem (let { m = n } in m)
+=== foreach-applied-lambda+ | reject a foreach argument must be
+same :: Nat -> Nat
+same n = n
+lem :: foreach (n :: Nat) -> n :~: 'Z
+lem Z = Refl
+lem (S n) = lem ((\m -> m) n)
+=== foreach-signature+ | reject a foreach argument must be
+same :: Nat -> Nat
+same n = n
+lem :: foreach (n :: Nat) -> n :~: 'Z
+lem Z = Refl
+lem (S n) = lem (same n :: Nat)
+=== foreach-where+ | reject a foreach argument must be
+same :: Nat -> Nat
+same n = n
+lem :: foreach (n :: Nat) -> n :~: 'Z
+lem Z = Refl
+lem (S n) = lem m where { m = n }
+=== foreach-infix+ | reject could not match
+lem :: foreach (n :: Nat) (m :: Nat) -> n :~: 'Z
+lem Z m = Refl
+lem (S n) m = n `lem` m
+=== foreach-infix-good | accept
+g :: foreach (n :: Nat) (m :: Nat) -> n :~: n
+g n m = Refl
+h :: foreach (a :: Nat) -> 'S a :~: 'S a
+h a = S a `g` a
+=== foreach-before-lambda-good | accept
+g :: foreach (n :: Nat) -> (Nat -> Nat) -> n :~: n
+g n f = Refl
+h :: foreach (a :: Nat) -> a :~: a
+h a = g a (\x -> x)
+=== foreach-not-mentioned+ | accept
+k :: foreach (n :: Nat) -> Nat
+k n = n
+v :: Nat
+v = k (case Z of { m -> m })

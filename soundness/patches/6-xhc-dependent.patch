@@ -1,0 +1,1460 @@
+From affc3d868c3d0784f4b7cf4d00f63f0d9ce8ba01 Mon Sep 17 00:00:00 2001
+From: Ray Myers <3324+raymyers@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 18:47:17 -0600
+Subject: [PATCH] Stop evaluation at an undecided clause, and check totality
+
+Every clause gives an equation, equations have module-qualified keys, and a clause that can still match stops the search. checkModuleTotality runs in modules with TotalityChecking.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+---
+ xhc-dependent/src/Xhc/Tc/Dependent.hs         |   7 +-
+ .../src/Xhc/Tc/Dependent/Equations.hs         | 356 +++++---
+ .../src/Xhc/Tc/Dependent/Totality.hs          | 803 +++++++++++++++++-
+ xhc-dependent/xhc-dependent.cabal             |   1 +
+ 4 files changed, 1005 insertions(+), 162 deletions(-)
+
+diff --git a/xhc-dependent/src/Xhc/Tc/Dependent.hs b/xhc-dependent/src/Xhc/Tc/Dependent.hs
+index 52a602b..224b035 100644
+--- a/xhc-dependent/src/Xhc/Tc/Dependent.hs
++++ b/xhc-dependent/src/Xhc/Tc/Dependent.hs
+@@ -19,10 +19,9 @@ dependentTcHooks =
+         let eqs = extractCheckedEquations mod'
+         case eqs of
+           [] -> pure ()
+-          _ -> addDependentEquations [encodeEquations eqs],
+-      tcHookCheckModule = \mod' -> do
+-        checkModuleTotality mod'
+-        checkModuleDependentTypes mod',
++          _ -> addDependentEquations [encodeEquations eqs]
++        checkModuleTotality mod',
++      tcHookCheckModule = checkModuleDependentTypes,
+       tcHookCheckType = checkDependentSurfaceType,
+       tcHookSolveEquality = solveDependentEquality,
+       tcHookReduceType = reduceDependentType
+diff --git a/xhc-dependent/src/Xhc/Tc/Dependent/Equations.hs b/xhc-dependent/src/Xhc/Tc/Dependent/Equations.hs
+index 2609f3c..4b31542 100644
+--- a/xhc-dependent/src/Xhc/Tc/Dependent/Equations.hs
++++ b/xhc-dependent/src/Xhc/Tc/Dependent/Equations.hs
+@@ -17,6 +17,11 @@ module Xhc.Tc.Dependent.Equations
+     normalizeEquationTermSound,
+     solveDependentEquality,
+     reduceDependentType,
++    unqualifiedEquations,
++    globalKey,
++    keyName,
++    isConText,
++    isCorePackage,
+     encodeEquations,
+     decodeEquations,
+   )
+@@ -28,12 +33,13 @@ import Data.IORef (IORef, atomicModifyIORef', newIORef, readIORef)
+ import Data.List (find)
+ import Data.Map.Strict (Map)
+ import Data.Map.Strict qualified as Map
+-import Data.Maybe (fromMaybe, isJust, listToMaybe, mapMaybe)
++import Data.Maybe (fromMaybe, isJust)
+ import Data.Set (Set)
+ import Data.Set qualified as Set
+ import Data.Text (Text)
+ import Data.Text qualified as T
+ import System.IO.Unsafe (unsafePerformIO)
++import Xhc.Resolve (Entity (..), GlobalName (..), PackageId (..), ResolutionNamespace (..), Resolved (..))
+ import Xhc.Tc.Env (TyConInfo (..))
+ import Xhc.Tc.Interface (factEnvTyCons)
+ import Xhc.Tc.Monad (TcDeclarations (..), TcM, TcState (..), getDependentEquations, getTcState, getWiring)
+@@ -47,19 +53,25 @@ import Xhc.Tc.Syntax
+     Module (..),
+     Pattern (..),
+     Rhs (..),
++    Name (..),
+     ValueDecl (..),
+-    nameText,
++    binderResolved,
++    nameResolved,
+     peelDeclSourceSpan,
+     unqualifiedNameText,
+   )
+-import Xhc.Tc.Types (TcType (..), TyLit (..), mkTyConWithNamespace, tvName, tvUnique, tyConName, tyConNamespace, tyConPackageId)
++import Xhc.Tc.Types (TcType (..), TyCon, TyLit (..), mkTyConWithNamespace, tvName, tvUnique, tyConModuleName, tyConName, tyConNamespace, tyConPackageId)
+ import Xhc.Tc.Wiring (TcWiring (..))
+ 
+ -- | A simple first-order term representation for checked source equations.
+ data EquationTerm
+-  = EqVar !Text
++  = -- | A variable that a pattern of the equation binds.
++    EqVar !Text
+   | EqCon !Text ![EquationTerm]
+   | EqApp !Text ![EquationTerm]
++  | -- | A right-hand side that has no translation. A clause with this side
++    -- stays in its place, so that no later clause can match in its stead.
++    EqOpaque
+   deriving (Eq, Show, Read)
+ 
+ -- | A checked defining equation extracted from a total function.
+@@ -70,21 +82,67 @@ data CheckedEquation = CheckedEquation
+   }
+   deriving (Eq, Show, Read)
+ 
++-- | The key of a global name. It has the package and the module, so two
++-- definitions with one name do not share equations. The few names that
++-- 'builtinEquations' uses have their plain name as the key.
++globalKey :: PackageId -> Text -> Text -> Text
++globalKey package modu rawName
++  | isCorePackage package, modu `elem` ["GHC.Types", "GHC.Tuple", "GHC.Classes", "GHC.Internal.Data.Tuple"] = name
++  | T.isPrefixOf "(" name || name == "[]" || name == ":" = name
++  | T.null modu = name
++  | otherwise = packageIdText package <> "|" <> modu <> "|" <> name
++  where
++    name = fromMaybe rawName (T.stripPrefix "'" rawName)
++
++isCorePackage :: PackageId -> Bool
++isCorePackage package = any (`T.isPrefixOf` packageIdText package) ["xhc-prim", "xhc-base"]
++
++-- | The parts of a key: the package, the module, and the name.
++splitKey :: Text -> Maybe (PackageId, Text, Text)
++splitKey key =
++  case T.breakOn "|" key of
++    (package, rest)
++      | Just afterPackage <- T.stripPrefix "|" rest,
++        (modu, rest') <- T.breakOn "|" afterPackage,
++        Just name <- T.stripPrefix "|" rest',
++        not (T.null package),
++        not (T.null name) ->
++          Just (PackageId package, modu, name)
++    _ -> Nothing
++
++-- | The name in a key.
++keyName :: Text -> Text
++keyName key = maybe key (\(_, _, name) -> name) (splitKey key)
++
++tyConKey :: TyCon -> Text
++tyConKey tyCon = globalKey (tyConPackageId tyCon) (tyConModuleName tyCon) (tyConName tyCon)
++
++-- | The key of a global occurrence. A local name has no key.
++occurrenceKey :: Name -> Maybe Text
++occurrenceKey name =
++  case resolutionTarget <$> nameResolved name of
++    Just (EntityGlobal global) -> Just (globalKey (globalNamePackage global) (globalNameModule global) (globalNameText global))
++    Just EntitySyntax -> Just (nameText name)
++    Just EntityLocal {} -> Nothing
++    Nothing -> Nothing
++
++-- | The equations with plain names in place of keys, for the cubical
++-- checker, which compares surface names.
++unqualifiedEquations :: [CheckedEquation] -> [CheckedEquation]
++unqualifiedEquations = map (\eq -> CheckedEquation (keyName (eqFunctionName eq)) (map plain (eqPatterns eq)) (plain (eqRhs eq)))
++  where
++    plain term =
++      case term of
++        EqCon c args -> EqCon (keyName c) (map plain args)
++        EqApp f args -> EqApp (keyName f) (map plain args)
++        _ -> term
++
+ tupleConName :: Int -> Text
+ tupleConName arity = "(" <> T.replicate (max 0 (arity - 1)) "," <> ")"
+ 
+-unqualText :: Text -> Text
+-unqualText t =
+-  let stripped = fromMaybe t (T.stripPrefix "'" t)
+-   in if T.isPrefixOf "(" stripped || stripped == "[]" || stripped == ":"
+-        then stripped
+-        else case T.breakOnEnd "." stripped of
+-          (_, "") -> stripped
+-          (_, rest) -> rest
+-
+ isConText :: Text -> Bool
+ isConText t =
+-  let u = unqualText t
++  let u = keyName (fromMaybe t (T.stripPrefix "'" t))
+    in case T.uncons u of
+         Just (c, _) -> isUpper c || c == ':' || u == "[]" || T.isPrefixOf "(" u
+         Nothing -> False
+@@ -95,6 +153,8 @@ patToEqTerm pat =
+     PSourceSpan _ inner -> patToEqTerm inner
+     PParen inner -> patToEqTerm inner
+     PStrict inner -> patToEqTerm inner
++    -- The name of an as-pattern is not a variable of the equation. A
++    -- right-hand side that uses it has no translation.
+     PAs _ inner -> patToEqTerm inner
+     PTypeSig inner _ -> patToEqTerm inner
+     PVar v -> Just (EqVar (unqualifiedNameText v))
+@@ -104,46 +164,61 @@ patToEqTerm pat =
+     PBuiltinCon BuiltinList _ [] -> Just (EqCon "[]" [])
+     PList _ ps -> foldr (\h t -> EqCon ":" [h, t]) (EqCon "[]" []) <$> mapM patToEqTerm ps
+     PBuiltinCon BuiltinCons _ [h, t] -> (\x y -> EqCon ":" [x, y]) <$> patToEqTerm h <*> patToEqTerm t
+-    PCon con _ ps -> EqCon (unqualText (nameText con)) <$> mapM patToEqTerm ps
+-    PInfix l op r -> (\x y -> EqCon (unqualText (nameText op)) [x, y]) <$> patToEqTerm l <*> patToEqTerm r
++    PCon con _ ps -> EqCon <$> occurrenceKey con <*> mapM patToEqTerm ps
++    PInfix l op r -> (\c x y -> EqCon c [x, y]) <$> occurrenceKey op <*> patToEqTerm l <*> patToEqTerm r
+     _ -> Nothing
+ 
+ flattenExprApp :: Expr -> [Expr] -> (Expr, [Expr])
+ flattenExprApp (ESourceSpan _ inner) acc = flattenExprApp inner acc
+ flattenExprApp (EParen inner) acc = flattenExprApp inner acc
+ flattenExprApp (ETc _ inner) acc = flattenExprApp inner acc
+-flattenExprApp (ETypeApp inner _) acc = flattenExprApp inner acc
+ flattenExprApp (EApp f a) acc = flattenExprApp f (a : acc)
+ flattenExprApp fn acc = (fn, acc)
+ 
+-exprToEqTerm :: Expr -> Maybe EquationTerm
+-exprToEqTerm expr =
+-  case expr of
+-    ESourceSpan _ inner -> exprToEqTerm inner
+-    EParen inner -> exprToEqTerm inner
+-    ETc _ inner -> exprToEqTerm inner
+-    ETypeApp inner _ -> exprToEqTerm inner
+-    ETypeSig inner _ -> exprToEqTerm inner
+-    EVar n ->
+-      let t = unqualText (nameText n)
+-       in Just (if isConText t then EqCon t [] else EqVar t)
+-    EApp f a ->
+-      case flattenExprApp f [a] of
+-        (EVar n, args) ->
+-          let t = unqualText (nameText n)
+-           in if isConText t
+-                then EqCon t <$> mapM exprToEqTerm args
+-                else EqApp t <$> mapM exprToEqTerm args
++-- | Translate an expression whose free local variables are in the set. An
++-- expression with any other local name, or with a type argument or a type
++-- signature, has no translation: an equation has no place for them, and
++-- without them two different expressions could look the same.
++exprToEqTerm :: Set Text -> Expr -> Maybe EquationTerm
++exprToEqTerm bound = go
++  where
++    go expr =
++      case expr of
++        ESourceSpan _ inner -> go inner
++        EParen inner -> go inner
++        ETc _ inner -> go inner
++        EVar n -> apply n []
++        EApp f a ->
++          case flattenExprApp f [a] of
++            (EVar n, args) -> apply n =<< mapM go args
++            _ -> Nothing
++        EInfix l op r -> do
++          left <- go l
++          right <- go r
++          apply op [left, right]
++        ETuple _ _ _ mes
++          | all isJust mes -> EqCon (tupleConName (length mes)) <$> mapM (go <=< id) mes
++        EList _ _ Nothing es -> foldr (\h t -> EqCon ":" [h, t]) (EqCon "[]" []) <$> mapM go es
+         _ -> Nothing
+-    EInfix l op r ->
+-      let t = unqualText (nameText op)
+-       in (\x y -> (if isConText t then EqCon t else EqApp t) [x, y]) <$> exprToEqTerm l <*> exprToEqTerm r
+-    ETuple _ _ _ mes
+-      | all isJust mes ->
+-          EqCon (tupleConName (length mes)) <$> mapM (exprToEqTerm <=< id) mes
+-    EList _ _ Nothing es ->
+-      foldr (\h t -> EqCon ":" [h, t]) (EqCon "[]" []) <$> mapM exprToEqTerm es
+-    _ -> Nothing
++    apply n args =
++      case occurrenceKey n of
++        Just key -> Just (if isConText key then EqCon key args else EqApp key args)
++        Nothing
++          | null args, isLocal n, Set.member (nameText n) bound -> Just (EqVar (nameText n))
++          | otherwise -> Nothing
++    isLocal n =
++      case resolutionTarget <$> nameResolved n of
++        Just EntityLocal {} -> True
++        _ -> False
++
++patternVariables :: EquationTerm -> Set Text
++patternVariables term =
++  case term of
++    EqVar "_" -> Set.empty
++    EqVar v -> Set.singleton v
++    EqCon _ args -> Set.unions (map patternVariables args)
++    EqApp _ args -> Set.unions (map patternVariables args)
++    EqOpaque -> Set.empty
+ 
+ -- | Extract checked source equations from all clauses of value declarations in a module
+ -- when -XDependentTypes is enabled.
+@@ -151,15 +226,24 @@ extractCheckedEquations :: Module -> [CheckedEquation]
+ extractCheckedEquations mod'
+   | not (any isDepOrXhc2026 (moduleLanguagePragmas mod')) = []
+   | otherwise =
+-      [ CheckedEquation fnName patTerms rhsTerm
++      [ clauseEquation fnKey m
+       | decl <- moduleDecls mod',
+         DeclValue (FunctionBind name matches) <- [peelDeclSourceSpan decl],
+-        let fnName = unqualifiedNameText name,
+-        Match _ _ _ pats (UnguardedRhs _ _ body _) <- matches,
+-        Just patTerms <- [mapM patToEqTerm pats],
+-        Just rhsTerm <- [exprToEqTerm body]
++        Just (EntityGlobal global) <- [resolutionTarget <$> binderResolved name],
++        let fnKey = globalKey (globalNamePackage global) (globalNameModule global) (globalNameText global),
++        m <- matches
+       ]
+   where
++    -- Every clause gives an equation. A clause that is left out would let a
++    -- later clause match in its stead.
++    clauseEquation fnKey m =
++      case mapM patToEqTerm (matchPats m) of
++        Nothing -> CheckedEquation fnKey (map (const (EqVar "_")) (matchPats m)) EqOpaque
++        Just patTerms ->
++          CheckedEquation fnKey patTerms . fromMaybe EqOpaque $
++            case matchRhs m of
++              UnguardedRhs _ _ body _ -> exprToEqTerm (Set.unions (map patternVariables patTerms)) body
++              GuardedRhss {} -> Nothing
+     isDepOrXhc2026 (EnableExtension ext) = ext == DependentTypes || show ext == "XHC2026"
+     isDepOrXhc2026 _ = False
+ 
+@@ -180,40 +264,53 @@ normalizeEquationTermWithMap eqMap = go (64 :: Int)
+     go fuel term =
+       case term of
+         EqVar _ -> term
++        EqOpaque -> term
+         EqCon c args -> EqCon c (map (go (fuel - 1)) args)
+         EqApp fn args ->
+           let args' = map (go (fuel - 1)) args
+-           in case Map.lookup fn eqMap of
+-                Just candidates ->
+-                  case firstMatch candidates args' of
+-                    Just rhs -> go (fuel - 1) rhs
+-                    Nothing -> EqApp fn args'
++           in case firstMatch (Map.findWithDefault [] fn eqMap) args' of
++                Just rhs -> go (fuel - 1) rhs
+                 Nothing -> EqApp fn args'
+ 
++    -- The clauses in order. A clause that can still match when a variable
++    -- gets its value stops the search: no later clause is known to apply.
+     firstMatch [] _ = Nothing
+-    firstMatch (c : cs) args =
+-      case matchArgs (eqPatterns c) args of
+-        Just env -> Just (substTerm env (eqRhs c))
+-        Nothing -> firstMatch cs args
+-
+-    matchArgs [] [] = Just Map.empty
+-    matchArgs (p : ps) (a : as) = do
+-      env1 <- matchOne p a
+-      env2 <- matchArgs ps as
+-      pure (env1 <> env2)
+-    matchArgs _ _ = Nothing
+-
+-    matchOne (EqVar "_") _ = Just Map.empty
+-    matchOne (EqVar v) arg = Just (Map.singleton v arg)
++    firstMatch (c : cs) args
++      | length (eqPatterns c) /= length args = Nothing
++      | otherwise =
++          case matchArgs (eqPatterns c) args of
++            TermMatched env
++              | eqRhs c == EqOpaque -> Nothing
++              | otherwise -> Just (substTerm env (eqRhs c))
++            TermMismatch -> firstMatch cs args
++            TermStuck -> Nothing
++
++    matchArgs ps as = foldr both (TermMatched Map.empty) (zipWith matchOne ps as)
++
++    both TermMismatch _ = TermMismatch
++    both _ TermMismatch = TermMismatch
++    both TermStuck _ = TermStuck
++    both _ TermStuck = TermStuck
++    both (TermMatched m1) (TermMatched m2) = TermMatched (m1 <> m2)
++
++    matchOne (EqVar "_") _ = TermMatched Map.empty
++    matchOne (EqVar v) arg = TermMatched (Map.singleton v arg)
+     matchOne (EqCon c1 ps) (EqCon c2 as)
+-      | c1 == c2 = matchArgs ps as
+-    matchOne _ _ = Nothing
++      | c1 /= c2 = TermMismatch
++      | length ps == length as = matchArgs ps as
++    matchOne _ _ = TermStuck
+ 
+     substTerm env term =
+       case term of
+         EqVar v -> Map.findWithDefault term v env
+         EqCon c args -> EqCon c (map (substTerm env) args)
+         EqApp fn args -> EqApp fn (map (substTerm env) args)
++        EqOpaque -> EqOpaque
++
++data TermMatch
++  = TermMatched !(Map Text EquationTerm)
++  | TermMismatch
++  | TermStuck
+ 
+ -- | Compile-time soundness proof witness for a set of checked equations.
+ -- Guarantees every equation has a non-empty function name, linear pattern
+@@ -251,12 +348,14 @@ verifyEquationSoundness eqs = do
+           acc' <- collectPatVars acc args
+           collectPatVars acc' ps
+         EqApp _ _ -> Left "EquationSoundness: application in pattern position"
++        EqOpaque -> Left "EquationSoundness: opaque term in pattern position"
+ 
+     termVars term =
+       case term of
+         EqVar v -> Set.singleton v
+         EqCon _ args -> Set.unions (map termVars args)
+         EqApp _ args -> Set.unions (map termVars args)
++        EqOpaque -> Set.empty
+ 
+ -- | Normalize an equation term using a verified soundness proof witness.
+ normalizeEquationTermSound :: EquationSoundnessProof -> [CheckedEquation] -> EquationTerm -> EquationTerm
+@@ -280,37 +379,63 @@ flattenTcApp :: TcType -> [TcType] -> (TcType, [TcType])
+ flattenTcApp (TcAppTy f a) acc = flattenTcApp f (a : acc)
+ flattenTcApp fn acc = (fn, acc)
+ 
+-tcTypeToEqTerm :: Set.Set Text -> TcType -> EquationTerm
+-tcTypeToEqTerm fnNames ty =
++tcTypeToEqTerm :: TcType -> EquationTerm
++tcTypeToEqTerm ty =
+   case ty of
+     TcTyVar tv -> EqVar (tvName tv <> "#" <> T.pack (show (tvUnique tv)))
+     TcMetaTv u -> EqVar ("?" <> T.pack (show u))
+     TcTyLit (TyLitNat n) -> EqCon (T.pack (show n)) []
+     TcTyLit (TyLitSymbol s) -> EqCon ("\"" <> s <> "\"") []
+     TcTyLit (TyLitChar c) -> EqCon (T.pack (show c)) []
+-    TcTyConApp tc _ args ->
+-      let n = unqualText (tyConName tc)
+-          argTerms = map (tcTypeToEqTerm fnNames) args
+-       in if n `Set.member` fnNames
+-            then EqApp n argTerms
+-            else
+-              if isConText n
+-                then EqCon n argTerms
+-                else EqApp n argTerms
++    TcTyConApp tc kindArgs args -> applied tc kindArgs (map tcTypeToEqTerm args)
+     TcAppTy f a ->
+       case flattenTcApp f [a] of
+-        (TcTyConApp tc _ args0, args1) ->
+-          let n = unqualText (tyConName tc)
+-              allArgs = map (tcTypeToEqTerm fnNames) (args0 <> args1)
+-           in if n `Set.member` fnNames
+-                then EqApp n allArgs
+-                else
+-                  if isConText n
+-                    then EqCon n allArgs
+-                    else EqApp n allArgs
+-        (headTy, args) ->
+-          EqApp (T.pack (show headTy)) (map (tcTypeToEqTerm fnNames) args)
++        (TcTyConApp tc kindArgs args0, args1) -> applied tc kindArgs (map tcTypeToEqTerm (args0 <> args1))
++        (headTy, args) -> EqApp (T.pack (show headTy)) (map tcTypeToEqTerm args)
+     other -> EqVar (T.pack (show other))
++  where
++    -- The checker does not find the kind of a function in a type. The kind
++    -- stays a meta variable, or a signature quantifies over it, or it gets
++    -- the default Type, as in @Path not not@. Such a kind
++    -- agrees with any other kind, see 'agree', when there are visible
++    -- arguments: equal arguments have equal kinds.
++    kindTerm args kind
++      | not (null args), isOpenKind kind || any isFunction args = EqCon "kind" [EqOpaque]
++      | otherwise = EqCon "kind" [tcTypeToEqTerm kind]
++    isFunction arg =
++      case arg of
++        EqApp f _ -> not (T.isPrefixOf "type " f)
++        EqCon _ args -> any isFunction args
++        _ -> False
++    isOpenKind kind =
++      case kind of
++        TcTyVar _ -> True
++        TcMetaTv _ -> True
++        TcTyConApp _ kindArgs args -> any isOpenKind (kindArgs <> args)
++        TcFunTy argument result -> isOpenKind argument || isOpenKind result
++        TcAppTy function argument -> isOpenKind function || isOpenKind argument
++        _ -> False
++    applied tc kindArgs args
++      -- A type constructor or a type family. The solver has its own rules
++      -- for it, so it only has to stay distinct from any other one.
++      | tyConNamespace tc /= ResolutionNamespaceTerm = EqApp ("type " <> T.pack (show (tyConPackageId tc, tyConModuleName tc, tyConName tc))) (map (kindTerm args) kindArgs <> args)
++      | isConText key = EqCon key args
++      | otherwise = EqApp key args
++      where
++        key = tyConKey tc
++
++-- | Whether two normal forms are equal, up to kinds that are not known.
++agree :: EquationTerm -> EquationTerm -> Bool
++agree left right =
++  case (left, right) of
++    (EqCon "kind" [EqOpaque], EqCon "kind" _) -> True
++    (EqCon "kind" _, EqCon "kind" [EqOpaque]) -> True
++    (EqCon c as, EqCon d bs) -> c == d && allAgree as bs
++    (EqApp f as, EqApp g bs) -> f == g && allAgree as bs
++    (EqVar v, EqVar w) -> v == w
++    _ -> False
++  where
++    allAgree as bs = length as == length bs && and (zipWith agree as bs)
+ 
+ isGroundConTerm :: EquationTerm -> Bool
+ isGroundConTerm term =
+@@ -318,6 +443,7 @@ isGroundConTerm term =
+     EqCon _ args -> all isGroundConTerm args
+     EqVar _ -> False
+     EqApp _ _ -> False
++    EqOpaque -> False
+ 
+ isSimpleNonApp :: TcType -> Bool
+ isSimpleNonApp ty =
+@@ -348,25 +474,27 @@ matchEqPattern pat ty =
+     EqCon c patArgs ->
+       case unwrapConApp ty of
+         Just (conName, conArgs)
+-          | conName == c && length patArgs == length conArgs ->
++          | conName /= c -> Mismatch
++          | length patArgs == length conArgs ->
+               foldr combineMatch (Matched Map.empty) (zipWith matchEqPattern patArgs conArgs)
+-          | otherwise -> Mismatch
+-        Nothing -> Stuck
++        _ -> Stuck
+     EqApp _ _ -> Stuck
++    EqOpaque -> Stuck
+   where
+     unwrapConApp t =
+       case t of
+         TcTyConApp tc _ args
+-          | isConText (unqualText (tyConName tc)) -> Just (unqualText (tyConName tc), args)
++          | isCon tc -> Just (tyConKey tc, args)
+         TcAppTy f a ->
+           case flattenTcApp f [a] of
+             (TcTyConApp tc _ args0, args1)
+-              | isConText (unqualText (tyConName tc)) -> Just (unqualText (tyConName tc), args0 <> args1)
++              | isCon tc -> Just (tyConKey tc, args0 <> args1)
+             _ -> Nothing
+         TcTyLit (TyLitNat n) -> Just (T.pack (show n), [])
+         TcTyLit (TyLitSymbol s) -> Just ("\"" <> s <> "\"", [])
+         TcTyLit (TyLitChar c') -> Just (T.pack (show c'), [])
+         _ -> Nothing
++    isCon tc = tyConNamespace tc == ResolutionNamespaceTerm && isConText (tyConKey tc)
+ 
+ -- | Reduce a promoted term-level function application in a type using
+ -- extracted source equations and built-in equations.
+@@ -375,19 +503,20 @@ reduceDependentType ty =
+   case unwrapHead ty of
+     Nothing -> pure Nothing
+     Just (headTc, args) ->
+-      let fn = unqualText (tyConName headTc)
+-       in if isConText fn
++      let fn = tyConKey headTc
++       in if tyConNamespace headTc /= ResolutionNamespaceTerm || isConText fn
+             then pure Nothing
+             else do
+               encodedList <- getDependentEquations
+               if null encodedList
+                 then pure Nothing
+                 else do
+-                  let (_, eqMap) = equationIndexFor encodedList
++                  let eqMap = equationIndexFor encodedList
+                   case Map.lookup fn eqMap of
+                     Nothing -> pure Nothing
+                     Just candidates -> case firstClause candidates args of
+                       Nothing -> pure Nothing
++                      Just (EqOpaque, _) -> pure Nothing
+                       Just (rhs, env) -> Just <$> eqTermToTcType headTc env rhs
+   where
+     unwrapHead t =
+@@ -401,7 +530,7 @@ reduceDependentType ty =
+ 
+     firstClause [] _ = Nothing
+     firstClause (eq : rest) args
+-      | length (eqPatterns eq) /= length args = firstClause rest args
++      | length (eqPatterns eq) /= length args = Nothing
+       | otherwise =
+           case foldr combineMatch (Matched Map.empty) (zipWith matchEqPattern (eqPatterns eq) args) of
+             Matched env -> Just (eqRhs eq, env)
+@@ -421,9 +550,11 @@ reduceDependentType ty =
+         EqApp fn args -> do
+           argTys <- mapM (eqTermToTcType headTc env) args
+           let tc
+-                | fn == unqualText (tyConName headTc) = headTc
+-                | otherwise = mkTyConWithNamespace (tyConNamespace headTc) (tyConPackageId headTc) "" fn (length argTys)
++                | fn == tyConKey headTc = headTc
++                | Just (package, modu, name) <- splitKey fn = mkTyConWithNamespace ResolutionNamespaceTerm package modu name 0
++                | otherwise = mkTyConWithNamespace ResolutionNamespaceTerm (tyConPackageId headTc) "" fn 0
+           pure (TcTyConApp tc [] argTys)
++        EqOpaque -> pure (TcTyConApp headTc [] [])
+ 
+     resolvePromotedCon headTc c arity = do
+       wiring <- getWiring
+@@ -434,9 +565,9 @@ reduceDependentType ty =
+         "[]" -> pure (tcWiringNilDataCon wiring)
+         ":" -> pure (tcWiringConsDataCon wiring)
+         _
+-          | c == unqualText (tyConName headTc) -> pure headTc
+-          | Just info <- find (\i -> tyConNamespace (tciTyCon i) == termNs && unqualText (tyConName (tciTyCon i)) == c) allTyCons ->
++          | Just info <- find (\i -> tyConNamespace (tciTyCon i) == termNs && tyConKey (tciTyCon i) == c) allTyCons ->
+               pure (tciTyCon info)
++          | Just (package, modu, name) <- splitKey c -> pure (mkTyConWithNamespace termNs package modu name 0)
+           | otherwise -> pure (mkTyConWithNamespace termNs (tyConPackageId headTc) "" c arity)
+ 
+ -- | Hook for equality solving under -XDependentTypes.
+@@ -448,11 +579,11 @@ solveDependentEquality left right
+       if null encodedList
+         then pure Nothing
+         else do
+-          let (fnNames, eqMap) = equationIndexFor encodedList
+-              leftNorm = normalizeEquationTermWithMap eqMap (tcTypeToEqTerm fnNames left)
+-              rightNorm = normalizeEquationTermWithMap eqMap (tcTypeToEqTerm fnNames right)
++          let eqMap = equationIndexFor encodedList
++              leftNorm = normalizeEquationTermWithMap eqMap (tcTypeToEqTerm left)
++              rightNorm = normalizeEquationTermWithMap eqMap (tcTypeToEqTerm right)
+           pure $
+-            if leftNorm == rightNorm
++            if agree leftNorm rightNorm
+               then Just True
+               else
+                 if isGroundConTerm leftNorm && isGroundConTerm rightNorm
+@@ -463,7 +594,7 @@ equationDecodeCache :: IORef (Map Text [CheckedEquation])
+ equationDecodeCache = unsafePerformIO (newIORef Map.empty)
+ {-# NOINLINE equationDecodeCache #-}
+ 
+-equationIndexCache :: IORef (Map (Set Text) (Set Text, Map Text [CheckedEquation]))
++equationIndexCache :: IORef (Map (Set Text) (Map Text [CheckedEquation]))
+ equationIndexCache = unsafePerformIO (newIORef Map.empty)
+ {-# NOINLINE equationIndexCache #-}
+ 
+@@ -484,7 +615,7 @@ dedupTexts = go Set.empty
+       | Set.member t seen = go seen ts
+       | otherwise = t : go (Set.insert t seen) ts
+ 
+-equationIndexFor :: [Text] -> (Set Text, Map Text [CheckedEquation])
++equationIndexFor :: [Text] -> Map Text [CheckedEquation]
+ equationIndexFor encodedList = unsafePerformIO $ do
+   let key = Set.fromList encodedList
+   cache <- readIORef equationIndexCache
+@@ -493,8 +624,7 @@ equationIndexFor encodedList = unsafePerformIO $ do
+     Nothing -> do
+       let userEqs = concatMap decodeEquationsCached (dedupTexts encodedList)
+           eqMap = buildEquationMap (userEqs <> builtinEquations)
+-          idx = (Map.keysSet eqMap, eqMap)
+-      atomicModifyIORef' equationIndexCache (\m -> (Map.insert key idx m, idx))
++      atomicModifyIORef' equationIndexCache (\m -> (Map.insert key eqMap m, eqMap))
+ 
+ -- | Serialize checked equations for interface files.
+ encodeEquations :: [CheckedEquation] -> Text
+diff --git a/xhc-dependent/src/Xhc/Tc/Dependent/Totality.hs b/xhc-dependent/src/Xhc/Tc/Dependent/Totality.hs
+index 1a1d160..eedf0c9 100644
+--- a/xhc-dependent/src/Xhc/Tc/Dependent/Totality.hs
++++ b/xhc-dependent/src/Xhc/Tc/Dependent/Totality.hs
+@@ -1,58 +1,771 @@
+ {-# LANGUAGE OverloadedStrings #-}
+ 
++-- | The check of a module with TotalityChecking. The check accepts a small
++-- language and rejects everything that it does not know:
++--
++-- * Each function covers every constructor. A constructor whose declared
++--   index clashes with the index in the type signature is not necessary.
++-- * Each loop of calls makes an argument smaller ("Xhc.Totality.SizeChange").
++-- * No data type contains itself to the left of an arrow, because such a
++--   type gives a loop without recursion.
++-- * Each function that an expression or a type names is checked too: it is
++--   in this module, in another module with TotalityChecking, or in the
++--   short list 'trustedFunctions'.
++--
++-- The result is that a checked term of type @a :~: b@ is a proof, as far as
++-- the type checker itself is right.
+ module Xhc.Tc.Dependent.Totality
+   ( checkModuleTotality,
+-    valueDeclToTotalityDecl,
+   )
+ where
+ 
++import Control.Monad (when)
++import Data.List (nub, transpose)
++import Data.Map.Strict (Map)
+ import Data.Map.Strict qualified as Map
++import Data.Maybe (fromMaybe, isJust, mapMaybe)
++import Data.Set (Set)
++import Data.Set qualified as Set
++import Data.Text (Text)
+ import Data.Text qualified as T
+-import Xhc.Tc.Monad (TcM)
+-import Xhc.Tc.Syntax (Decl (..), Match (..), Module (..), Rhs (..), ValueDecl (..))
+-import Xhc.Totality
+-  ( DataTypeEnv,
+-    TotalityClause (..),
+-    TotalityDecl (..),
+-    TotalityError (..),
+-    TotalityExpr (..),
+-    TotalityPattern (..),
+-    checkTotality,
+-  )
++import Xhc.Resolve (Entity (..), GlobalName (..), ResolutionNamespace (..), Resolved (..), resolvedOf)
++import Xhc.Tc.Dependent.Equations (globalKey, isConText, isCorePackage, keyName)
++import Xhc.Tc.Error (TcErrorKind (OtherError))
++import Xhc.Tc.Monad (TcDeclarations (..), TcM, addDependentEquations, emitError, getDependentEquations, modifyDeclarations)
++import Xhc.Tc.Syntax
++import Xhc.Tc.Syntax.Traverse (Walk (..), collectResolutions, collected, idWalk, runCollect, walk)
++import Xhc.Totality.Coverage (Shape (..), missingClause)
++import Xhc.Totality.SizeChange (Call (..), checkSizeChange)
+ 
+--- | Convert a type-checked value declaration into a totality declaration when applicable.
+-valueDeclToTotalityDecl :: ValueDecl -> Maybe TotalityDecl
+-valueDeclToTotalityDecl decl =
+-  case decl of
+-    FunctionBind name matches ->
+-      Just
+-        TotalityDecl
+-          { declName = T.pack (show name),
+-            declClauses = map matchToClause matches
+-          }
+-    PatternBind {} -> Nothing
+-  where
+-    matchToClause m =
+-      TotalityClause
+-        { clausePatterns = map (const TPWild) (matchPats m),
+-          clauseBody = rhsToExpr (matchRhs m)
+-        }
+-    rhsToExpr rhs =
+-      case rhs of
+-        UnguardedRhs {} -> TEOther
+-        GuardedRhss {} -> TEOther
++-- | What a checked module gives to the modules that import it: its
++-- functions, the constructors of each type with their numbers of fields,
++-- and for each type, which parameters occur only in positive positions, and
++-- the indices of the result of each constructor.
++data Certificate = Certificate [Text] [[(Text, Int)]] [(Text, ([Bool], [(Text, [Index])]))]
++  deriving (Show, Read)
++
++-- | What an index of a type is known to be.
++data Index = IndexCon Text [Index] | IndexVar Text | IndexOther
++  deriving (Show, Read)
++
++-- | The certificates go to other modules with the checked equations. No
++-- list of equations starts with this text.
++certificatePrefix :: Text
++certificatePrefix = "totality "
++
++decodeCertificate :: Text -> Maybe Certificate
++decodeCertificate text = do
++  body <- T.stripPrefix certificatePrefix text
++  case reads (T.unpack body) of
++    [(certificate, "")] -> Just certificate
++    _ -> Nothing
++
++-- | The functions of the core libraries that are total.
++trustedFunctions :: [Text]
++trustedFunctions = ["not", "&&", "||", "otherwise", "fst", "snd", "id", "const", ".", "$"]
++
++-- | The type checker reduces these names by their text, whatever their
++-- definition is. See "Xhc.Tc.Cubical".
++reservedNames :: [Text]
++reservedNames = ["negI", "meetI", "joinI", "papp", "pappH", "transport", "recSet"]
++
++data Problem = Problem
++  { problemSpan :: Maybe SourceSpan,
++    -- | Whether a function can run forever.
++    problemLoops :: Bool,
++    problemText :: Text
++  }
++
++data Out = Out [Problem] [Call Text]
++
++instance Semigroup Out where
++  Out a b <> Out c d = Out (a <> c) (b <> d)
++
++instance Monoid Out where
++  mempty = Out [] []
+ 
+--- | Check totality for all value declarations in a module using xhc-totality.
++data Ctx = Ctx
++  { ctxFunction :: Text,
++    ctxSpan :: Maybe SourceSpan,
++    ctxLocal :: Set Text,
++    ctxTrusted :: Set Text,
++    ctxTypes :: Set Text,
++    ctxSiblings :: Text -> Maybe [(Text, Int)],
++    -- | Terms that are a parameter of the function, or a part of one, with
++    -- the position of the parameter and whether the part is smaller.
++    ctxSizes :: [(Term, (Int, Bool))],
++    -- | For each parameter, the constructors that its type allows and the
++    -- constructors that its type makes impossible, when the signature shows
++    -- the type.
++    ctxImpossible :: [Maybe ([Text], [Text])],
++    ctxSignature :: Text -> [Maybe ([Text], [Text])]
++  }
++
++data Term = TermVar Text | TermCon Text [Term]
++  deriving (Eq)
++
++data Pat = PatAny | PatVar Text | PatAs Text Pat | PatCon Text [Pat]
++
++problem :: Ctx -> Text -> Out
++problem ctx text = Out [Problem (ctxSpan ctx) False text] []
++
++unsupported :: Ctx -> Text -> Out
++unsupported ctx what = problem ctx (what <> " is not supported in a module with TotalityChecking")
++
++-- | Check a module that has TotalityChecking. This uses the names in the
++-- module but not its types, and it comes before the type checker, which
++-- evaluates functions in types. When a function can run forever, the type
++-- checker gets no equations, so that it ends and the problem is reported.
+ checkModuleTotality :: Module -> TcM ()
+-checkModuleTotality mod' =
+-  let env :: DataTypeEnv
+-      env = Map.empty
+-      _decls :: [TotalityDecl]
+-      _decls =
+-        [ td
+-        | DeclValue vd <- moduleDecls mod',
+-          Just td <- [valueDeclToTotalityDecl vd]
++checkModuleTotality modu
++  | EnableExtension TotalityChecking `notElem` moduleLanguagePragmas modu = pure ()
++  | otherwise = do
++      certificates <- mapMaybe decodeCertificate <$> getDependentEquations
++      case checkDecls certificates (joinClauses (map withSpan (moduleDecls modu))) of
++        Right certificate -> addDependentEquations [certificatePrefix <> T.pack (show certificate)]
++        Left problems -> do
++          mapM_ (\p -> emitError (problemSpan p) (OtherError (T.unpack ("totality: " <> problemText p)))) problems
++          when (any problemLoops problems) $
++            modifyDeclarations (\state -> state {tcsDependentEquations = []})
++
++-- | The parser gives each clause of a function as a declaration of its own.
++-- Join the clauses that follow each other.
++joinClauses :: [(Maybe SourceSpan, Decl)] -> [(Maybe SourceSpan, Decl)]
++joinClauses decls = case decls of
++  (loc, DeclValue (FunctionBind name matches)) : (_, DeclValue (FunctionBind name' matches')) : rest
++    | isJust (binderKey name),
++      binderKey name == binderKey name' ->
++        joinClauses ((loc, DeclValue (FunctionBind name (matches <> matches'))) : rest)
++  decl : rest -> decl : joinClauses rest
++  [] -> []
++
++withSpan :: Decl -> (Maybe SourceSpan, Decl)
++withSpan decl = (go decl, peelDeclSourceSpan decl)
++  where
++    go d = case d of
++      DeclSourceSpan loc _ -> Just loc
++      DeclTc _ inner -> go inner
++      DeclError _ inner -> go inner
++      _ -> Nothing
++
++checkDecls :: [Certificate] -> [(Maybe SourceSpan, Decl)] -> Either [Problem] Certificate
++checkDecls certificates decls
++  | null problems = Right (Certificate functions ownSiblings [(key, (flags, Map.findWithDefault [] key ownIndices)) | (key, flags) <- Map.toList ownPositive])
++  | otherwise = Left problems
++  where
++    Out structural calls = foldMap (uncurry checkDecl) decls
++    problems = structural <> termination
++    termination = case checkSizeChange calls of
++      Nothing -> [Problem Nothing True "the recursion is too complex to check"]
++      Just loops ->
++        [ Problem (Map.findWithDefault Nothing f spans) True ("cannot see that the recursion of " <> keyName f <> " ends")
++        | f <- loops
++        ]
++    spans = Map.fromList [(key, loc) | (loc, DeclValue bind) <- decls, Just key <- [bindKey bind]]
++    functions = nub [key | (_, DeclValue bind) <- decls, Just key <- [bindKey bind]]
++    signatures = Set.fromList [key | (_, DeclTypeSig names _) <- decls, name <- names, Just key <- [binderKey name]]
++    dataTypes = [(loc, d) | (loc, decl) <- decls, Just d <- [dataType decl]]
++    ownSiblings = [[(c, length fields) | (c, fields, _, _) <- dtCons d] | (_, d) <- dataTypes]
++    importedSiblings = concat [groups | Certificate _ groups _ <- certificates]
++    siblingMap = Map.fromList [(c, group) | group <- ownSiblings <> importedSiblings, (c, _) <- group]
++    importedPositive = Map.fromList [(key, flags) | Certificate _ _ types <- certificates, (key, (flags, _)) <- types]
++    ownIndices = Map.fromList [(dtKey d, [(c, result) | (c, _, _, result) <- dtCons d]) | (_, d) <- dataTypes]
++    indices = Map.union ownIndices (Map.fromList [(key, results) | Certificate _ _ types <- certificates, (key, (_, results)) <- types])
++    parameterTypes = Map.fromList [(key, map (>>= constructorsAt indices) (parameterTypesOf ty)) | (_, DeclTypeSig names ty) <- decls, name <- names, Just key <- [binderKey name]]
++    synonyms = Set.fromList [key | (_, DeclTypeSyn d) <- decls, Just key <- [typeBinderKey (binderHeadName (typeSynHead d))]]
++    classes = Set.fromList [key | (_, DeclClass d) <- decls, Just key <- [typeBinderKey (binderHeadName (classDeclHead d))]]
++    ownPositive = positiveParameters importedPositive (map snd dataTypes)
++    positive = Map.union ownPositive importedPositive
++    base =
++      Ctx
++        { ctxFunction = "",
++          ctxSpan = Nothing,
++          ctxLocal = Set.fromList functions,
++          ctxTrusted = Set.fromList (concat [names | Certificate names _ _ <- certificates]),
++          ctxTypes = Set.unions [Map.keysSet positive, synonyms, classes],
++          ctxSiblings = \key -> maybe (coreSiblings key) Just (Map.lookup key siblingMap),
++          ctxSizes = [],
++          ctxImpossible = [],
++          ctxSignature = \key -> Map.findWithDefault [] key parameterTypes
++        }
++    checkDecl loc decl =
++      let ctx = base {ctxSpan = loc}
++       in case decl of
++            DeclValue bind -> checkBind ctx bind
++            DeclTypeSig _ ty -> checkType ctx ty
++            DeclStandaloneKindSig _ ty -> checkType ctx ty
++            DeclTypeSyn d -> checkType ctx (typeSynBody d)
++            DeclData {} -> checkData ctx decl
++            DeclNewtype {} -> checkData ctx decl
++            -- No checked function can use a method or a class constraint, so
++            -- the bodies of instances do not matter.
++            DeclClass {} -> mempty
++            DeclInstance {} -> mempty
++            DeclStandaloneDeriving {} -> mempty
++            DeclFixity {} -> mempty
++            DeclRoleAnnotation {} -> mempty
++            DeclDefault {} -> mempty
++            DeclPragma {} -> mempty
++            DeclComplete {} -> mempty
++            DeclTypeFamilyDecl {} -> unsupported ctx "a type family"
++            DeclTypeFamilyInst {} -> unsupported ctx "a type family instance"
++            _ -> unsupported ctx "this declaration"
++    checkData ctx decl = case dataType decl of
++      Nothing -> unsupported ctx "this form of data type"
++      Just d ->
++        foldMap (\(_, fields, _, _) -> foldMap (checkType ctx) fields) (dtCons d)
++          <> mconcat
++            [ problem ctx (keyName (dtKey d) <> " uses the type synonym " <> keyName s <> ", which the positivity check does not expand")
++            | dtRecursive (map snd dataTypes) d,
++              s <- Set.toList synonyms,
++              any (mentions (Set.singleton s)) (concat [fields | (_, fields, _, _) <- dtCons d])
++            ]
++          <> mconcat
++            [ problem ctx (keyName (dtKey d) <> " contains itself in a position that is not strictly positive, in the constructor " <> keyName c)
++            | (c, fields, _, _) <- dtCons d,
++              any (not . strictlyPositive positive (Left (dtGroup (map snd dataTypes) d))) fields
++            ]
++    checkBind ctx bind = case bind of
++      FunctionBind name matches
++        | Just key <- binderKey name -> named ctx key <> checkFunction ctx {ctxFunction = key, ctxImpossible = ctxSignature ctx key} matches
++      PatternBind _ _ rhs
++        | Just key <- bindKey bind ->
++            let (out, always) = checkRhs ctx {ctxFunction = key} rhs
++             in named ctx key <> out <> covers ctx 0 [[] | always]
++        | otherwise -> unsupported ctx "a pattern binding"
++      _ -> unsupported ctx "this binding"
++    named ctx key =
++      mconcat $
++        [problem ctx (keyName key <> " needs a type signature") | Set.notMember key signatures]
++          <> [problem ctx ("the name " <> keyName key <> " has a built-in meaning in the type checker") | keyName key `elem` reservedNames]
++
++------------------------------------------------------------------------------
++-- Names
++
++entityKey :: Entity -> Maybe Text
++entityKey entity = case entity of
++  EntityGlobal global -> Just (globalKey (globalNamePackage global) (globalNameModule global) (globalNameText global))
++  _ -> Nothing
++
++binderKey :: UnqualifiedName -> Maybe Text
++binderKey name = entityKey . resolutionTarget =<< binderResolved name
++
++bindKey :: ValueDecl -> Maybe Text
++bindKey bind = case bind of
++  FunctionBind name _ -> binderKey name
++  PatternBind _ pattern' _ | PVar name <- peelPatternSourceSpan pattern' -> binderKey name
++  _ -> Nothing
++
++typeKey :: GlobalName -> Text
++typeKey global = T.intercalate "|" [packageIdText (globalNamePackage global), globalNameModule global, globalNameText global]
++  where
++    packageIdText = T.pack . show
++
++typeBinderKey :: UnqualifiedName -> Maybe Text
++typeBinderKey name = case resolutionTarget <$> binderResolved name of
++  Just (EntityGlobal global) -> Just (typeKey global)
++  _ -> Nothing
++
++typeNameKey :: Name -> Maybe Text
++typeNameKey name = case resolutionTarget <$> nameResolved name of
++  Just (EntityGlobal global) | globalNameNamespace global == ResolutionNamespaceType -> Just (typeKey global)
++  _ -> Nothing
++
++-- | The constructors of the core types that a checked module can use.
++coreSiblings :: Text -> Maybe [(Text, Int)]
++coreSiblings key
++  | key == "[]" || key == ":" = Just [("[]", 0), (":", 2)]
++  | key == "()" = Just [(key, 0)]
++  | T.isPrefixOf "(," key = Just [(key, T.count "," key + 1)]
++  | isCoreKey key =
++      case [group | group <- groups, any ((== keyName key) . fst) group] of
++        group : _ -> Just [(T.dropEnd (T.length (keyName key)) key <> name, arity) | (name, arity) <- group]
++        [] -> Nothing
++  | otherwise = Nothing
++  where
++    groups =
++      [ [("False", 0), ("True", 0)],
++        [("LT", 0), ("EQ", 0), ("GT", 0)],
++        [("Nothing", 0), ("Just", 1)],
++        [("Left", 1), ("Right", 1)],
++        [("Refl", 0)]
++      ]
++
++------------------------------------------------------------------------------
++-- Types
++
++checkType :: Ctx -> Type -> Out
++checkType ctx ty = foldMap (unsupported ctx) (nub forms) <> foldMap name (nub (collectResolutions resolvedOf ty))
++  where
++    forms = runCollect (walk idWalk {walkType = \down t -> collected (form t) *> down t}) ty
++    form t = case t of
++      TContext {} -> ["a class or equality constraint"]
++      TImplicitParam {} -> ["an implicit parameter"]
++      TSplice {} -> ["a splice"]
++      TQuasiQuote {} -> ["a quasi-quote"]
++      TWildcard -> ["a wildcard in a type"]
++      _ -> []
++    name resolved = case resolutionTarget resolved of
++      EntityGlobal global
++        | globalNameNamespace global == ResolutionNamespaceTerm,
++          Just key <- entityKey (EntityGlobal global),
++          not (isConText key) ->
++            checkedFunction ctx key
++        | globalNameNamespace global == ResolutionNamespaceType,
++          not (isCorePackage (globalNamePackage global)),
++          Set.notMember (typeKey global) (ctxTypes ctx) ->
++            problem ctx ("the type " <> globalNameText global <> " is from a module without TotalityChecking")
++      _ -> mempty
++
++checkedFunction :: Ctx -> Text -> Out
++checkedFunction ctx key
++  | Set.member key (ctxLocal ctx) || Set.member key (ctxTrusted ctx) || trusted = mempty
++  | otherwise = Out [Problem (ctxSpan ctx) True (keyName key <> " is not known to be total")] []
++  where
++    trusted = keyName key `elem` trustedFunctions && isCoreKey key
++
++-- | Whether a key is from the core libraries. A key without a module is one
++-- of the few plain keys that 'globalKey' gives to core names.
++isCoreKey :: Text -> Bool
++isCoreKey key = keyName key == key || any (`T.isPrefixOf` key) ["xhc-base", "xhc-prim"]
++
++------------------------------------------------------------------------------
++-- Data types
++
++data DataType = DataType
++  { dtKey :: Text,
++    dtParameters :: [Text],
++    -- | Each constructor, with its fields and the names that it uses for
++    -- the parameters of the type, where it uses a plain name, and the
++    -- indices of its result.
++    dtCons :: [(Text, [Type], [Maybe Text], [Index])]
++  }
++
++dataType :: Decl -> Maybe DataType
++dataType decl = case decl of
++  DeclData d
++    | null (dataDeclContext d) -> build (dataDeclHead d) (dataDeclConstructors d)
++  DeclNewtype d
++    | null (newtypeDeclContext d), Just con <- newtypeDeclConstructor d -> build (newtypeDeclHead d) [con]
++  _ -> Nothing
++  where
++    build declHead cons = do
++      key <- typeBinderKey (binderHeadName declHead)
++      let parameters = map tyVarBinderName (headParameters declHead)
++      DataType key parameters . concat <$> mapM (constructor (map Just parameters)) cons
++    headParameters declHead = case declHead of
++      PrefixBinderHead _ binders -> binders
++      InfixBinderHead left _ right rest -> left : right : rest
++    constructor parameters con = case con of
++      DataConSourceSpan _ inner -> constructor parameters inner
++      PrefixCon _ _ [] name fields -> one name (map bangType fields) parameters []
++      InfixCon _ _ [] left name right -> one name [bangType left, bangType right] parameters []
++      RecordCon _ _ [] name fields -> one name (concatMap fieldTypes fields) parameters []
++      GadtCon _ _ [] names body ->
++        let (fields, result) = case body of
++              GadtPrefixBody args res -> (map (bangType . fst) args, res)
++              GadtRecordBody record res -> (concatMap fieldTypes record, res)
++            variables = [case peelType t of TVar v -> Just (unqualifiedNameText v); _ -> Nothing | t <- snd (spine result)]
++            single v = length (filter (== v) variables) == 1
++         in concat <$> mapM (\name -> one name fields [if single v then v else Nothing | v <- variables] (map indexOf (snd (spine result)))) names
++      _ -> Nothing
++    one name fields parameters result = (\key -> [(key, fields, parameters, result)]) <$> binderKey name
++    fieldTypes field = replicate (length (fieldNames field)) (bangType (fieldType field))
++
++indexOf :: Type -> Index
++indexOf ty = case spine ty of
++  (TVar v, []) | Nothing <- binderKey v -> IndexVar (unqualifiedNameText v)
++  (TCon name _, args)
++    | Just (EntityGlobal global) <- resolutionTarget <$> nameResolved name,
++      globalNameNamespace global == ResolutionNamespaceTerm,
++      Just key <- entityKey (EntityGlobal global),
++      isConText key ->
++        IndexCon key (map indexOf args)
++  _ -> IndexOther
++
++-- | Whether a constructor with these result indices cannot have a type with
++-- the other indices. Two different constructors are never equal. A variable
++-- of the constructor has one value, so it links the places where it occurs.
++-- Anything else can be equal.
++clash :: [Index] -> [Index] -> Bool
++clash results wanted = any (uncurry apart) pairs || or [apart a b | (v, a) <- bound, (w, b) <- bound, v == w]
++  where
++    pairs = concat (zipWith parts results wanted)
++    parts result index = case (result, index) of
++      (IndexCon c as, IndexCon d bs) | c == d, length as == length bs -> concat (zipWith parts as bs)
++      _ -> [(result, index)]
++    bound = [(v, index) | (IndexVar v, index) <- pairs]
++    apart a b = case (a, b) of
++      (IndexCon c as, IndexCon d bs)
++        | c /= d -> True
++        | length as == length bs -> or (zipWith apart as bs)
++      _ -> False
++
++-- | The types of the parameters in a type signature. A foreach parameter
++-- has its type as the kind of its binder.
++parameterTypesOf :: Type -> [Maybe Type]
++parameterTypesOf ty = case peelType ty of
++  TForall telescope inner
++    | forallTelescopeVisibility telescope == ForallInvisible -> parameterTypesOf inner
++  TDepFun binder inner -> tyVarBinderKind binder : parameterTypesOf inner
++  TFun _ argument result -> Just argument : parameterTypesOf result
++  _ -> []
++
++-- | The possible and the impossible constructors of a type.
++constructorsAt :: Map Text [(Text, [Index])] -> Type -> Maybe ([Text], [Text])
++constructorsAt indices ty = case spine ty of
++  (TCon name _, args)
++    | Just key <- typeNameKey name,
++      Just constructors <- Map.lookup key indices ->
++        let impossible = [c | (c, result) <- constructors, clash result (map indexOf args)]
++         in Just ([c | (c, _) <- constructors, c `notElem` impossible], impossible)
++  _ -> Nothing
++
++peelType :: Type -> Type
++peelType ty = case ty of
++  TSourceSpan _ inner -> peelType inner
++  TParen inner -> peelType inner
++  TKindSig inner _ -> peelType inner
++  _ -> ty
++
++-- | The head and the arguments of a type application.
++spine :: Type -> (Type, [Type])
++spine = go []
++  where
++    go args ty = case peelType ty of
++      TApp f a -> go (a : args) f
++      TTypeApp f _ -> go args f
++      TInfix l name promotion r -> (TCon name promotion, l : r : args)
++      other -> (other, args)
++
++mentions :: Set Text -> Type -> Bool
++mentions keys ty =
++  or
++    [ Set.member (typeKey global) keys
++    | resolved <- collectResolutions resolvedOf ty,
++      EntityGlobal global <- [resolutionTarget resolved],
++      globalNameNamespace global == ResolutionNamespaceType
++    ]
++
++mentionsVariable :: Text -> Type -> Bool
++mentionsVariable variable = or . runCollect (walk idWalk {walkType = \down t -> collected [True | TVar v <- [t], unqualifiedNameText v == variable] *> down t})
++
++-- | The data types of the module that a data type is mutually recursive
++-- with. A type that is not recursive has an empty group.
++dtGroup :: [DataType] -> DataType -> Set Text
++dtGroup types d = Set.fromList [dtKey other | other <- types, reaches d (dtKey other), reaches other (dtKey d)]
++  where
++    reaches from to = Set.member to (go Set.empty (next from))
++    next from = [other | other <- types, any (mentions (Set.singleton (dtKey other))) (concat [fields | (_, fields, _, _) <- dtCons from])]
++    go seen [] = seen
++    go seen (x : rest)
++      | Set.member (dtKey x) seen = go seen rest
++      | otherwise = go (Set.insert (dtKey x) seen) (next x <> rest)
++
++dtRecursive :: [DataType] -> DataType -> Bool
++dtRecursive types d = not (Set.null (dtGroup types d))
++
++-- | Whether a group of types, or a variable, occurs only in strictly
++-- positive positions of a type.
++strictlyPositive :: Map Text [Bool] -> Either (Set Text) Text -> Type -> Bool
++strictlyPositive positive target = go
++  where
++    occurs = either mentions mentionsVariable target
++    inGroup key = either (Set.member key) (const False) target
++    go ty
++      | not (occurs ty) = True
++      | otherwise = case peelType ty of
++          TFun _ argument result -> not (occurs argument) && go result
++          TForall _ inner -> go inner
++          TDepFun binder inner -> not (maybe False occurs (tyVarBinderKind binder)) && go inner
++          TTuple _ Boxed _ parts -> all go parts
++          TList _ _ parts -> all go parts
++          other -> case spine other of
++            (TVar _, args) -> not (any occurs args)
++            (TCon name _, args)
++              | Just key <- typeNameKey name ->
++                  if inGroup key
++                    then not (any occurs args)
++                    else and (zipWith (\ok arg -> not (occurs arg) || (ok && go arg)) (parameters name key <> repeat False) args)
++            _ -> False
++    parameters name key = fromMaybe (coreParameters name) (Map.lookup key positive)
++    coreParameters name = case nameResolved name of
++      Just resolved
++        | EntityGlobal global <- resolutionTarget resolved,
++          isCorePackage (globalNamePackage global),
++          globalNameText global `elem` ["Maybe", "Either", "List"] ->
++            [True, True]
++      _ -> []
++
++-- | For each data type, which parameters occur only positively. This starts
++-- from all of them and removes parameters until nothing changes.
++positiveParameters :: Map Text [Bool] -> [DataType] -> Map Text [Bool]
++positiveParameters imported types = go (Map.fromList [(dtKey d, map (const True) (widest d)) | d <- types])
++  where
++    widest d = case [parameters | (_, _, parameters, _) <- dtCons d] of
++      [] -> map Just (dtParameters d)
++      rows -> map (const Nothing) (foldr (\row longest -> if length row > length longest then row else longest) [] rows)
++    go current
++      | next == current = current
++      | otherwise = go next
++      where
++        next = Map.fromList [(dtKey d, step d (Map.findWithDefault [] (dtKey d) current)) | d <- types]
++        known = Map.union current imported
++        step d flags =
++          zipWith (&&) flags . (<> repeat True) . map and . transpose $
++            [ [ case parameter of
++                  Just v -> all (strictlyPositive known (Right v)) fields
++                  Nothing -> False
++              | parameter <- parameters
++              ]
++            | (_, fields, parameters, _) <- dtCons d
++            ]
++
++------------------------------------------------------------------------------
++-- Patterns
++
++-- | Translate a pattern, or say what is wrong with it.
++patternOf :: Ctx -> Pattern -> Either Out Pat
++patternOf ctx pattern' = case pattern' of
++  PSourceSpan loc inner -> patternOf ctx {ctxSpan = Just loc} inner
++  PTc _ inner -> patternOf ctx inner
++  PParen inner -> patternOf ctx inner
++  PStrict inner -> patternOf ctx inner
++  PTypeSig inner ty -> clean (checkType ctx ty) (patternOf ctx inner)
++  PWildcard -> Right PatAny
++  PVar name -> Right (PatVar (unqualifiedNameText name))
++  PAs name inner -> PatAs (unqualifiedNameText name) <$> patternOf ctx inner
++  PCon name types parts -> clean (foldMap (checkType ctx) types) (con (constructorKey name) parts)
++  PInfix left name right -> con (constructorKey name) [left, right]
++  PTuple Boxed parts -> con (Just (tupleKey (length parts))) parts
++  PBuiltinCon (BuiltinTuple Boxed arity) _ parts -> con (Just (tupleKey arity)) parts
++  PBuiltinCon BuiltinList _ [] -> con (Just "[]") []
++  PBuiltinCon BuiltinCons _ parts -> con (Just ":") parts
++  PList Nothing parts -> foldr (\part rest -> (\p ps -> PatCon ":" [p, ps]) <$> patternOf ctx part <*> rest) (Right (PatCon "[]" [])) parts
++  _ -> Left (unsupported ctx "this pattern")
++  where
++    clean out result = case out of
++      Out [] [] -> result
++      _ -> Left out
++    con Nothing _ = Left (unsupported ctx "this pattern")
++    con (Just key) parts = case lookup key =<< ctxSiblings ctx key of
++      Nothing -> Left (problem ctx (keyName key <> " is not a constructor of a checked data type"))
++      Just arity
++        | arity /= length parts -> Left (unsupported ctx "this pattern")
++        | otherwise -> PatCon key <$> mapM (patternOf ctx) parts
++
++tupleKey :: Int -> Text
++tupleKey arity = "(" <> T.replicate (max 0 (arity - 1)) "," <> ")"
++
++constructorKey :: Name -> Maybe Text
++constructorKey name = case resolutionTarget <$> nameResolved name of
++  Just EntitySyntax -> Just (nameText name)
++  Just entity -> entityKey entity
++  Nothing -> Nothing
++
++shapeOf :: Pat -> Shape Text
++shapeOf pat = case pat of
++  PatCon c parts -> Shape c (map shapeOf parts)
++  PatAs _ inner -> shapeOf inner
++  _ -> Any
++
++termOf :: Pat -> Maybe Term
++termOf pat = case pat of
++  PatAny -> Nothing
++  PatVar v -> Just (TermVar v)
++  PatAs _ inner -> termOf inner
++  PatCon c parts -> TermCon c <$> mapM termOf parts
++
++variablesOf :: Pat -> [Text]
++variablesOf pat = case pat of
++  PatAny -> []
++  PatVar v -> [v]
++  PatAs v inner -> v : variablesOf inner
++  PatCon _ parts -> concatMap variablesOf parts
++
++-- | The terms in a pattern, with whether each is a proper part of it.
++partsOf :: Pat -> [(Term, Bool)]
++partsOf = go False
++  where
++    go smaller pat =
++      [(term, smaller) | Just term <- [termOf pat]]
++        <> case pat of
++          PatAs v inner -> (TermVar v, smaller) : go smaller inner
++          PatCon _ parts -> concatMap (go True) parts
++          _ -> []
++
++-- | Add the variables of some patterns. Each pattern comes with what is
++-- known about the size of the value that it matches.
++bindPatterns :: [([(Int, Bool)], Pat)] -> Ctx -> Ctx
++bindPatterns patterns ctx = ctx {ctxSizes = new <> filter (not . hidden . fst) (ctxSizes ctx)}
++  where
++    names = Set.fromList (concatMap (variablesOf . snd) patterns)
++    hidden term = case term of
++      TermVar v -> Set.member v names
++      TermCon _ parts -> any hidden parts
++    new = [(term, (i, strict || smaller)) | (sizes, pat) <- patterns, (i, strict) <- sizes, (term, smaller) <- partsOf pat]
++
++covers :: Ctx -> Int -> [[Shape Text]] -> Out
++covers ctx width rows = case missingClause (fromMaybe [] . ctxSiblings ctx) width rows of
++  Nothing -> mempty
++  Just witness -> problem ctx ("no clause for " <> T.unwords (map (render True) witness))
++  where
++    render _ Any = "_"
++    render _ (Shape c []) = keyName c
++    render nested (Shape c parts) = (if nested then \t -> "(" <> t <> ")" else id) (T.unwords (keyName c : map (render True) parts))
++
++------------------------------------------------------------------------------
++-- Functions
++
++checkFunction :: Ctx -> [Match] -> Out
++checkFunction ctx matches =
++  case partitionResults (map clause matches) of
++    ([], rows) ->
++      foldMap fst rows
++        <> covers ctx width ([shapes | (_, (shapes, True)) <- rows] <> impossibleRows)
++    (outs, _) -> mconcat outs
++  where
++    width = maximum (0 : map (length . matchPats) matches)
++    -- An impossible constructor counts as covered.
++    impossibleRows =
++      [ [if i == j then Shape c (replicate arity Any) else Any | j <- [0 .. width - 1]]
++      | (i, Just (_, impossible)) <- zip [0 .. width - 1] (ctxImpossible ctx),
++        c <- impossible,
++        Just arity <- [lookup c =<< ctxSiblings ctx c]
++      ]
++    clause match = do
++      patterns <- mapM (patternOf ctx) (matchPats match)
++      let inner = bindPatterns [([(i, False)], pat) | (i, pat) <- zip [0 ..] patterns] ctx
++          (out, always) = checkRhs inner (matchRhs match)
++      pure (out, (map shapeOf patterns, always))
++
++partitionResults :: [Either a b] -> ([a], [b])
++partitionResults results = ([a | Left a <- results], [b | Right b <- results])
++
++-- | Check a right-hand side. The result also says whether it always gives a
++-- value, or can fall through to the next clause.
++checkRhs :: Ctx -> Rhs Expr -> (Out, Bool)
++checkRhs ctx rhs = case rhs of
++  UnguardedRhs _ _ body declarations -> (locals declarations <> checkExpr ctx body, True)
++  GuardedRhss _ _ alternatives declarations ->
++    let results = map guarded alternatives
++     in (locals declarations <> foldMap fst results, any snd results)
++  where
++    locals declarations = mconcat [unsupported ctx "a local definition" | not (null (fromMaybe [] declarations))]
++    guarded alternative = go ctx (guardedRhsGuards alternative)
++      where
++        go inner [] = (checkExpr inner (guardedRhsBody alternative), True)
++        go inner (qualifier : rest) = case qualifier of
++          GuardSourceSpan loc q -> go inner {ctxSpan = Just loc} (q : rest)
++          GuardExpr condition ->
++            let (out, always) = go inner rest
++             in (checkExpr inner condition <> out, always && isTrue condition)
++          GuardPat pattern' scrutinee -> case patternOf inner pattern' of
++            Left out -> (out, False)
++            Right pat ->
++              let (out, _) = go (bindPatterns [(sizesOf inner scrutinee, pat)] inner) rest
++               in (checkExpr inner scrutinee <> out, False)
++          GuardLet _ -> (unsupported inner "a local definition", False)
++    isTrue condition = case termOfExpr condition of
++      Just (TermCon "True" []) -> True
++      _ -> case strip condition of
++        EVar name -> maybe False (\key -> keyName key == "otherwise" && isCoreKey key) (constructorKey name)
++        _ -> False
++
++strip :: Expr -> Expr
++strip expr = case expr of
++  ESourceSpan _ inner -> strip inner
++  ETc _ inner -> strip inner
++  EParen inner -> strip inner
++  _ -> expr
++
++-- | An expression of variables and constructors, as a term.
++termOfExpr :: Expr -> Maybe Term
++termOfExpr expr = case strip expr of
++  EVar name -> apply name []
++  EApp f a -> do
++    argument <- termOfExpr a
++    function <- termOfExpr f
++    case function of
++      TermCon c args -> Just (TermCon c (args <> [argument]))
++      TermVar _ -> Nothing
++  EInfix l name r -> mapM termOfExpr [l, r] >>= apply name
++  ETuple _ _ Boxed parts -> TermCon (tupleKey (length parts)) <$> mapM (>>= termOfExpr) parts
++  EList _ _ Nothing parts -> foldr (\h t -> TermCon ":" [h, t]) (TermCon "[]" []) <$> mapM termOfExpr parts
++  _ -> Nothing
++  where
++    apply name args = case resolutionTarget <$> nameResolved name of
++      Just EntityLocal {} | null args -> Just (TermVar (nameText name))
++      _ | Just key <- constructorKey name, isConText key -> Just (TermCon key args)
++      _ -> Nothing
++
++sizesOf :: Ctx -> Expr -> [(Int, Bool)]
++sizesOf ctx expr = case termOfExpr expr of
++  Just term -> [size | (known, size) <- ctxSizes ctx, known == term]
++  Nothing -> []
++
++checkExpr :: Ctx -> Expr -> Out
++checkExpr ctx expr = case expr of
++  ESourceSpan loc inner -> checkExpr ctx {ctxSpan = Just loc} inner
++  ETc _ inner -> checkExpr ctx inner
++  EParen inner -> checkExpr ctx inner
++  EVar name -> use name []
++  EApp {} -> application expr []
++  ETypeApp {} -> application expr []
++  EInfix left name right -> use name [left, right] <> checkExpr ctx left <> checkExpr ctx right
++  ESectionL _ left name -> use name [] <> checkExpr ctx left
++  ESectionR _ name right -> use name [] <> checkExpr ctx right
++  ETypeSig inner ty -> checkType ctx ty <> checkExpr ctx inner
++  EIf _ Nothing condition yes no -> foldMap (checkExpr ctx) [condition, yes, no]
++  ETuple _ _ Boxed parts -> foldMap (foldMap (checkExpr ctx)) parts
++  EList _ _ Nothing parts -> foldMap (checkExpr ctx) parts
++  EChar {} -> mempty
++  EString _ Nothing _ _ -> mempty
++  ECase _ scrutinee alternatives
++    | null alternatives ->
++        checkExpr ctx scrutinee
++          <> mconcat
++            [ problem ctx "a case without alternatives needs a parameter whose type in the signature has no possible constructor"
++            | null [() | (i, False) <- sizesOf ctx scrutinee, Just ([], _) <- take 1 (drop i (ctxImpossible ctx))]
++            ]
++    | otherwise -> checkExpr ctx scrutinee <> alts (sizesOf ctx scrutinee) alternatives
++  ELambdaCase _ alternatives
++    | null alternatives -> unsupported ctx "a case without alternatives"
++    | otherwise -> alts [] alternatives
++  ELambdaPats _ patterns body -> case mapM (patternOf ctx) patterns of
++    Left out -> out
++    Right pats -> covers ctx (length pats) [map shapeOf pats] <> checkExpr (bindPatterns [([], pat) | pat <- pats] ctx) body
++  ELetDecls {} -> unsupported ctx "a local definition"
++  _ -> unsupported ctx "this expression"
++  where
++    alts sizes alternatives = case partitionResults (map (alternative sizes) alternatives) of
++      ([], rows) -> foldMap fst rows <> covers ctx 1 [[shape] | (_, (shape, True)) <- rows]
++      (outs, _) -> mconcat outs
++    alternative sizes alt = do
++      pat <- patternOf ctx (caseAltPattern alt)
++      let (out, always) = checkRhs (bindPatterns [(sizes, pat)] ctx) (caseAltRhs alt)
++      pure (out, (shapeOf pat, always))
++    application current args = case current of
++      ESourceSpan _ inner -> application inner args
++      ETc _ inner -> application inner args
++      EParen inner -> application inner args
++      EApp f a -> checkExpr ctx a <> application f (a : args)
++      ETypeApp f ty -> checkType ctx ty <> application f args
++      EVar name -> use name args
++      EInfix {} | not (null args) -> checkExpr ctx current
++      _ -> checkExpr ctx current
++    use name args = case resolutionTarget <$> nameResolved name of
++      Just EntityLocal {} -> mempty
++      Just EntitySyntax -> mempty
++      Just entity
++        | Just key <- entityKey entity ->
++            if isConText key
++              then mconcat [problem ctx (keyName key <> " is not a constructor of a checked data type") | not (isJust (ctxSiblings ctx key))]
++              else checkedFunction ctx key <> mconcat [call key args | Set.member key (ctxLocal ctx)]
++      _ -> unsupported ctx ("the name " <> nameText name)
++    call key args =
++      Out
++        []
++        [ Call (ctxFunction ctx) key . Map.fromListWith (||) $
++            [((i, j), smaller) | (j, arg) <- zip [0 ..] args, (i, smaller) <- sizesOf ctx arg]
+         ]
+-      _check :: TotalityDecl -> Either TotalityError ()
+-      _check = checkTotality env
+-   in pure ()
+diff --git a/xhc-dependent/xhc-dependent.cabal b/xhc-dependent/xhc-dependent.cabal
+index 68b3863..ae605ab 100644
+--- a/xhc-dependent/xhc-dependent.cabal
++++ b/xhc-dependent/xhc-dependent.cabal
+@@ -36,6 +36,7 @@ library
+     , base          >=4.16    && <5
+     , containers    >=0.6     && <0.9
+     , text          >=1.2     && <2.2
++    , xhc-resolve   >=0.2.0.0 && <0.3
+     , xhc-tc        >=0.2.0.0 && <0.3
+     , xhc-totality  >=0.2.0.0 && <0.3
+ 
+
+base-commit: 2dea84efede244f6227b386534bdff7535e03365
+-- 
+2.54.0
+

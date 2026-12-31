@@ -1,0 +1,254 @@
+From 2f50f72d5d84b31f1da058478f72f85e9bf7a0a7 Mon Sep 17 00:00:00 2001
+From: Ray Myers <3324+raymyers@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 18:47:17 -0600
+Subject: [PATCH] Do not take a given equality of term functions apart
+
+A given f a ~ f b gives a ~ b only when f is injective. A term-level function in a type is not, and a foreach variable can stand for one.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+---
+ xhc-tc-solve/src/Xhc/Tc/Solve.hs              |  4 +-
+ xhc-tc-solve/src/Xhc/Tc/Solve/Congruence.hs   |  8 ++--
+ xhc-tc-solve/src/Xhc/Tc/Solve/Decompose.hs    | 37 ++++++++++++++++++-
+ .../src/Xhc/Tc/Solve/Dict/Equality.hs         |  4 +-
+ xhc-tc-solve/src/Xhc/Tc/Solve/Equality.hs     |  4 +-
+ xhc-tc-solve/src/Xhc/Tc/Solve/Family.hs       | 18 +++++----
+ xhc-tc-solve/src/Xhc/Tc/Solve/Injective.hs    |  4 +-
+ 7 files changed, 59 insertions(+), 20 deletions(-)
+
+diff --git a/xhc-tc-solve/src/Xhc/Tc/Solve.hs b/xhc-tc-solve/src/Xhc/Tc/Solve.hs
+index 0d1f8d0..3064e77 100644
+--- a/xhc-tc-solve/src/Xhc/Tc/Solve.hs
++++ b/xhc-tc-solve/src/Xhc/Tc/Solve.hs
+@@ -37,7 +37,7 @@ import Xhc.Tc.Kind (tcTypeKind)
+ import Xhc.Tc.Monad
+ import Xhc.Tc.Solve.Canonicalize
+ import Xhc.Tc.Solve.Congruence (applyGivenSubst)
+-import Xhc.Tc.Solve.Decompose (decomposeNominalEquality)
++import Xhc.Tc.Solve.Decompose (decomposeGivenEquality, decomposeNominalEquality)
+ import Xhc.Tc.Solve.Dict (DictResult (..), reduceByInstance, reportUnsolvedDict, solveDict, solveDictWithGivens, splitTypeable)
+ import Xhc.Tc.Solve.Equality (EqResult (..), givenRewrites, solveEquality)
+ import Xhc.Tc.Solve.Family (familyArgumentMentionsMeta, isTypeFamilyApplication, isTypeFamilyTyCon, normalizeFamilyPred, occursOutsideFamilies, reclassifyIrreduciblePred, reducePredFamilies, reduceTypeFamilies, unsaturateFamilyApplication)
+@@ -854,7 +854,7 @@ canonicalizeGiven ct = case ctPred ct of
+     decomposeEq t1 t2
+       | t1 == t2 = pure []
+       | otherwise = do
+-          children <- decomposeNominalEquality t1 t2
++          children <- decomposeGivenEquality t1 t2
+           case children of
+             Just pairs -> concat <$> mapM (uncurry decomposeEq) pairs
+             Nothing -> pure [(t1, t2)]
+diff --git a/xhc-tc-solve/src/Xhc/Tc/Solve/Congruence.hs b/xhc-tc-solve/src/Xhc/Tc/Solve/Congruence.hs
+index 531b018..38f6dbe 100644
+--- a/xhc-tc-solve/src/Xhc/Tc/Solve/Congruence.hs
++++ b/xhc-tc-solve/src/Xhc/Tc/Solve/Congruence.hs
+@@ -17,7 +17,7 @@ import Xhc.Tc.Env (ClassInfo (..), TyConFlavor (..), TyConInfo (..), classFieldT
+ import Xhc.Tc.Evidence
+ import Xhc.Tc.Kind (givenKindEqualities, predicateKindsMentionMeta, rewriteGivenKind, tcTypeKind, typeVariableUniques)
+ import Xhc.Tc.Monad
+-import Xhc.Tc.Solve.Decompose (decomposeNominalEquality, isApplicationSplit)
++import Xhc.Tc.Solve.Decompose (decomposeGivenEquality, isApplicationSplit)
+ import Xhc.Tc.Solve.Family (isTypeFamilyApplication, isTypeFamilyTyCon, reduceTypeFamilies)
+ import Xhc.Tc.Solve.KindMatch (matchInstanceKinds)
+ import Xhc.Tc.Types hiding (typeShape)
+@@ -388,13 +388,13 @@ proveFromEqualitiesDirect written left right
+       (TcTyCon {}, TcAppTy {}) -> projectApplication a b
+       _ -> pure []
+     project a b = do
+-      children <- decomposeNominalEquality a b
++      children <- decomposeGivenEquality a b
+       pure [(a, b, NthCo index, x, y) | pairs <- maybe [] pure children, (index, (x, y)) <- zip [0 ..] (reverse pairs)]
+     -- A given @f a ~ T b c@ from a GADT match proves @f ~ T b@ and
+     -- @a ~ c@. The split is sound only when the two arguments have one
+     -- kind, and a family application does not split.
+     projectApplication a b = do
+-      children <- decomposeNominalEquality a b
++      children <- decomposeGivenEquality a b
+       case children of
+         Just [(leftFunction, rightFunction), (leftArgument, rightArgument)] -> do
+           leftKind <- tcTypeKind leftArgument >>= zonkType
+@@ -1005,7 +1005,7 @@ reducedGivenEquality (left, right, proof) = do
+       | otherwise = case (a, b) of
+           (TcTyConApp leftCon _ _, TcTyConApp rightCon _ _)
+             | leftCon == rightCon -> do
+-                children <- decomposeNominalEquality a b
++                children <- decomposeGivenEquality a b
+                 concat
+                   <$> traverse
+                     (\(index, (x, y)) -> ((x, y, NthCo index co) :) <$> arguments family x y (NthCo index co))
+diff --git a/xhc-tc-solve/src/Xhc/Tc/Solve/Decompose.hs b/xhc-tc-solve/src/Xhc/Tc/Solve/Decompose.hs
+index 7c813ee..9fb0f7d 100644
+--- a/xhc-tc-solve/src/Xhc/Tc/Solve/Decompose.hs
++++ b/xhc-tc-solve/src/Xhc/Tc/Solve/Decompose.hs
+@@ -1,14 +1,20 @@
++{-# LANGUAGE OverloadedStrings #-}
++
+ -- | Structural rules for nominal equality.
+ module Xhc.Tc.Solve.Decompose
+   ( decomposeNominalEquality,
++    decomposeGivenEquality,
+     isApplicationSplit,
+     predicateArgumentPairs,
+   )
+ where
+ 
++import Xhc.Resolve (ResolutionNamespace (..))
++import Xhc.Tc.Kind (tcTypeKind)
+ import Xhc.Tc.Monad
+-import Xhc.Tc.Solve.Family (isTypeFamilyTyCon, unsaturateFamilyApplication)
++import Xhc.Tc.Solve.Family (isPromotedDataConName, isTypeFamilyTyCon, unsaturateFamilyApplication)
+ import Xhc.Tc.Types
++import Xhc.Tc.Zonk (zonkType)
+ import Data.Map.Strict qualified as Map
+ 
+ -- | Whether 'decomposeNominalEquality' splits the two types as an
+@@ -71,6 +77,35 @@ decomposeNominalEquality rawLeft rawRight = do
+           pure ((<> [(leftBody, rightBody)]) . concat <$> sequence (zipWith predicateArgumentPairs leftPredicates rightPredicates))
+     decompose _ _ = pure Nothing
+ 
++-- | Return the equalities that follow from an equality that is known to
++-- hold. To solve a wanted @f a ~ f b@ it is enough to solve @a ~ b@, but a
++-- given @f a ~ f b@ gives @a ~ b@ only when @f@ is injective. A term-level
++-- function in a type is not injective. A variable @f@ can stand for such a
++-- function when @f a@ is not a type of values: a @foreach@ binder can have
++-- the kind @Nat -> Nat@. In a module with TotalityChecking, no application
++-- of a variable is taken apart.
++decomposeGivenEquality :: TcType -> TcType -> TcM (Maybe [(TcType, TcType)])
++decomposeGivenEquality left right = do
++  opaque <- (||) <$> isOpaque left <*> isOpaque right
++  if opaque then pure Nothing else decomposeNominalEquality left right
++  where
++    isOpaque ty = do
++      spine <- unsaturateFamilyApplication ty
++      case spineHead spine of
++        TcTyConApp tyCon _ _ ->
++          pure (tyConNamespace tyCon == ResolutionNamespaceTerm && not (isPromotedDataConName (tyConName tyCon)))
++        _
++          | TcAppTy {} <- spine -> do
++              total <- getTotalityChecking
++              if total then pure True else tcTypeKind spine >>= zonkType >>= isDataKind
++          | otherwise -> pure False
++    spineHead (TcAppTy function _) = spineHead function
++    spineHead ty = ty
++    isDataKind kind =
++      case kind of
++        TcTyConApp tyCon _ _ -> pure (tyConName tyCon `notElem` ["Type", "TYPE", "Constraint", "CONSTRAINT", "*"])
++        _ -> pure False
++
+ -- | The type equalities that make two predicates equal. A quantified
+ -- predicate binds variables, so it must be the same predicate already.
+ predicateArgumentPairs :: Pred -> Pred -> Maybe [(TcType, TcType)]
+diff --git a/xhc-tc-solve/src/Xhc/Tc/Solve/Dict/Equality.hs b/xhc-tc-solve/src/Xhc/Tc/Solve/Dict/Equality.hs
+index 4873b3a..0519e57 100644
+--- a/xhc-tc-solve/src/Xhc/Tc/Solve/Dict/Equality.hs
++++ b/xhc-tc-solve/src/Xhc/Tc/Solve/Dict/Equality.hs
+@@ -20,7 +20,7 @@ import Xhc.Tc.Evidence (Coercion (..), EvTerm (..))
+ import Xhc.Tc.Kind (tcTypeKind, typeVariableUniques)
+ import Xhc.Tc.Monad (TcM, bindEvidence, freshEvVar, getGivenPredicates, getTcState, lookupEvidence)
+ import Xhc.Tc.Solve.Congruence (KindContext, allGivenEqualities, currentKindContext, proveGivenEquality, rewriteApplicationPrefix, rewriteTyConArguments, stuckGivenConstraints)
+-import Xhc.Tc.Solve.Decompose (decomposeNominalEquality, isApplicationSplit)
++import Xhc.Tc.Solve.Decompose (decomposeGivenEquality, isApplicationSplit)
+ import Xhc.Tc.Solve.Dict.Superclass (normalizedSuperClasses, superclassEvidence)
+ import Xhc.Tc.Solve.Dict.Types (DictResult (..), SolveDictFn, normalizeGiven, restoreKeepingOverflow, samePredicate, whenSuperClassCanGive, zonkGivenPred)
+ import Xhc.Tc.Solve.Family (isFamilyHeadedApplication, isTypeFamilyApplication, reduceTypeFamilies, tyVarOccursOutsideFamilies)
+@@ -211,7 +211,7 @@ givenRewriteRuleSets givens = do
+     decomposeGiven depth equality@(left, right, proof)
+       | depth <= 0 || not (decomposable left && decomposable right) = pure [equality]
+       | otherwise = do
+-          children <- decomposeNominalEquality left right
++          children <- decomposeGivenEquality left right
+           split <- isApplicationSplit left right
+           projected <- case children of
+             Nothing -> pure Nothing
+diff --git a/xhc-tc-solve/src/Xhc/Tc/Solve/Equality.hs b/xhc-tc-solve/src/Xhc/Tc/Solve/Equality.hs
+index e7ea017..3fffb4b 100644
+--- a/xhc-tc-solve/src/Xhc/Tc/Solve/Equality.hs
++++ b/xhc-tc-solve/src/Xhc/Tc/Solve/Equality.hs
+@@ -19,7 +19,7 @@ import Xhc.Tc.Evidence
+ import Xhc.Tc.Kind (kindedTyConAt, tcTypeKind, unifyKindsAt)
+ import Xhc.Tc.Monad
+ import Xhc.Tc.Solve.Congruence (allGivenEqualities, applyGivenSubst, proveFromEqualities)
+-import Xhc.Tc.Solve.Decompose (decomposeNominalEquality, predicateArgumentPairs)
++import Xhc.Tc.Solve.Decompose (decomposeGivenEquality, decomposeNominalEquality, predicateArgumentPairs)
+ import Xhc.Tc.Solve.Family (isFamilyHeadedApplication, isTypeFamilyApplication, isTypeFamilyTyCon, occursOutsideFamilies, reduceTypeFamilies, tyVarOccursOutsideFamilies, unsaturateFamilyApplication)
+ import Xhc.Tc.Solve.Nat (trySolveNatOrRatEq)
+ import Xhc.Tc.Solve.Row (trySolveRowEq)
+@@ -593,7 +593,7 @@ rewritesOfGivens givens = do
+       children <-
+         if leftIsFamily || rightIsFamily || isVariable left || isVariable right
+           then pure Nothing
+-          else decomposeNominalEquality left right
++          else decomposeGivenEquality left right
+       case children of
+         Just pairs@(_ : _) -> concat <$> mapM (uncurry decompose) pairs
+         _ -> pure [(left, right, ())]
+diff --git a/xhc-tc-solve/src/Xhc/Tc/Solve/Family.hs b/xhc-tc-solve/src/Xhc/Tc/Solve/Family.hs
+index f52f2f9..2f576f8 100644
+--- a/xhc-tc-solve/src/Xhc/Tc/Solve/Family.hs
++++ b/xhc-tc-solve/src/Xhc/Tc/Solve/Family.hs
+@@ -14,6 +14,7 @@ module Xhc.Tc.Solve.Family
+     irreduciblePred,
+     reclassifyIrreduciblePred,
+     isTypeFamilyTyCon,
++    isPromotedDataConName,
+     isTypeFamilyApplication,
+     isFamilyHeadedApplication,
+     unsaturateFamilyApplication,
+@@ -72,13 +73,6 @@ canReduceIn state ty =
+           tyConNamespace tyCon == ResolutionNamespaceTerm
+             && not (isPromotedDataConName (tyConName tyCon))
+             && not (null (tcsDependentEquations (tcsDeclarations state)))
+-    isPromotedDataConName name =
+-      let stripped = T.dropWhile (== '\'') name
+-          base = T.takeWhileEnd (/= '.') stripped
+-          target = if T.null base then stripped else base
+-       in case T.uncons target of
+-            Just (c, _) -> (c >= 'A' && c <= 'Z') || c == ':' || c == '[' || c == '('
+-            Nothing -> False
+     predicateCanReduce predicate =
+       case predicate of
+         ClassPred _ arguments -> anyCanReduceIn state arguments
+@@ -87,6 +81,16 @@ canReduceIn state ty =
+         IrredPred {} -> True
+         QuantifiedPred _ antecedents consequent -> any predicateCanReduce antecedents || predicateCanReduce consequent
+ 
++-- | Whether a name in the term namespace is the name of a data constructor.
++isPromotedDataConName :: T.Text -> Bool
++isPromotedDataConName name =
++  let stripped = T.dropWhile (== '\'') name
++      base = T.takeWhileEnd (/= '.') stripped
++      target = if T.null base then stripped else base
++   in case T.uncons target of
++        Just (c, _) -> (c >= 'A' && c <= 'Z') || c == ':' || c == '[' || c == '('
++        Nothing -> False
++
+ anyCanReduceIn :: TcState -> [TcType] -> Bool
+ anyCanReduceIn state types =
+   case types of
+diff --git a/xhc-tc-solve/src/Xhc/Tc/Solve/Injective.hs b/xhc-tc-solve/src/Xhc/Tc/Solve/Injective.hs
+index d539ae7..30a7c4f 100644
+--- a/xhc-tc-solve/src/Xhc/Tc/Solve/Injective.hs
++++ b/xhc-tc-solve/src/Xhc/Tc/Solve/Injective.hs
+@@ -39,7 +39,7 @@ import Xhc.Tc.Env (TyConFlavor (..), TyConInfo (..), TypeFamilyInstanceInfo (..)
+ import Xhc.Tc.FunDep (atPositions)
+ import Xhc.Tc.Match (matchTypes)
+ import Xhc.Tc.Monad (TcM, freshSkolemTv, getWiring, lookupTyConByIdentity)
+-import Xhc.Tc.Solve.Decompose (decomposeNominalEquality)
++import Xhc.Tc.Solve.Decompose (decomposeGivenEquality, decomposeNominalEquality)
+ import Xhc.Tc.Solve.Family (builtinArgumentView, familyEquations, isTypeFamilyApplication, reduceTypeFamilies, unsaturateFamilyApplication, wiredBuiltinFamily)
+ import Xhc.Tc.TypeLitFamily (BuiltinFamily (..))
+ import Xhc.Tc.Types
+@@ -88,7 +88,7 @@ givenEqualities givens = do
+     orientations (left, right) = [(left, right), (right, left)]
+     samePair (left, right) (left', right') = sameType left left' && sameType right right'
+     components (left, right) = do
+-      children <- decomposeNominalEquality left right
++      children <- decomposeGivenEquality left right
+       case children of
+         Just pairs -> do
+           normalized <- mapM (\(childLeft, childRight) -> (,) <$> normalize childLeft <*> normalize childRight) pairs
+
+base-commit: 763a97e2139bf3e31a3aecd9c33eca9398387647
+-- 
+2.54.0
+

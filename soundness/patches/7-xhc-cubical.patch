@@ -1,0 +1,46 @@
+From 2a52b93d164ace7f0dcccf8d2b60a38a4a378ed8 Mon Sep 17 00:00:00 2001
+From: Ray Myers <3324+raymyers@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 18:47:17 -0600
+Subject: [PATCH] Use plain names for the equations of xhc-dependent
+
+The keys of the equations now have the package and the module.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+---
+ xhc-cubical/src/Xhc/Tc/Cubical.hs | 4 +++-
+ 1 file changed, 3 insertions(+), 1 deletion(-)
+
+diff --git a/xhc-cubical/src/Xhc/Tc/Cubical.hs b/xhc-cubical/src/Xhc/Tc/Cubical.hs
+index 491d759..d7119a1 100644
+--- a/xhc-cubical/src/Xhc/Tc/Cubical.hs
++++ b/xhc-cubical/src/Xhc/Tc/Cubical.hs
+@@ -37,6 +37,7 @@ import Xhc.Tc.Dependent.Equations
+     decodeEquations,
+     extractCheckedEquations,
+     normalizeEquationTerm,
++    unqualifiedEquations,
+   )
+ import Xhc.Tc.Error (TcErrorKind (OtherError))
+ import Xhc.Tc.Monad (TcExtensionHooks (..), TcM, defaultTcExtensionHooks, emitError, getDependentEquations)
+@@ -70,7 +71,7 @@ checkModuleCubical mod'
+       encodedList <- getDependentEquations
+       let storedEqs = concat (mapMaybe decodeEquations encodedList)
+           localEqs = extractCheckedEquations mod'
+-          eqs = localEqs <> storedEqs
++          eqs = unqualifiedEquations (localEqs <> storedEqs)
+           sigs = collectTypeSigs (moduleDecls mod')
+       forM_ (moduleDecls mod') $ \decl ->
+         case peelDeclSourceSpan decl of
+@@ -437,6 +438,7 @@ normalizeCubicalTerm eqs = go (64 :: Int)
+ 
+     eqToTerm (EqVar v) = Path.TmVar (Path.Name v)
+     eqToTerm (EqCon c args) = Path.TmCon (Path.Name c) (map eqToTerm args)
++    eqToTerm EqOpaque = Path.TmVar (Path.Name "?")
+     eqToTerm (EqApp fn args) = foldl Path.TmApp (Path.TmVar (Path.Name fn)) (map eqToTerm args)
+ 
+ -- | Reduce cubical primitives and De Morgan interval expressions in a 'TcType'.
+
+base-commit: c4a1f9a1c7d9f8ec155e47597d0a3941c7c8aaf3
+-- 
+2.54.0
+

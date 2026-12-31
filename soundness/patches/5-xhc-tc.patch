@@ -1,0 +1,193 @@
+From a3eed159a31a5c594f1030666a88a61725d129ab Mon Sep 17 00:00:00 2001
+From: Ray Myers <3324+raymyers@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 18:47:17 -0600
+Subject: [PATCH] Require each foreach argument to be the one in the type
+
+Compound, infix and operator uses are translated to types. The equality with the inferred argument is a wanted constraint, because the quick look ignores a mismatch. An argument without a translation is an error when the type mentions it.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+---
+ xhc-tc/src/Xhc/Tc/Generate/Expr/App.hs      | 101 ++++++++++++++------
+ xhc-tc/src/Xhc/Tc/Generate/Pattern.hs       |   4 +-
+ xhc-tc/src/Xhc/Tc/Generate/PatternBranch.hs |   4 +-
+ 3 files changed, 78 insertions(+), 31 deletions(-)
+
+diff --git a/xhc-tc/src/Xhc/Tc/Generate/Expr/App.hs b/xhc-tc/src/Xhc/Tc/Generate/Expr/App.hs
+index 3308608..220423a 100644
+--- a/xhc-tc/src/Xhc/Tc/Generate/Expr/App.hs
++++ b/xhc-tc/src/Xhc/Tc/Generate/Expr/App.hs
+@@ -261,42 +261,89 @@ applicationSpine ops expected ambient expr = do
+           forM_ [(left, right) | ct <- wcSimple headCts, EqPred left right <- [ctPred ct]] $
+             uncurry (quickLookUnify instantiationVariables)
+     _ -> pure ()
+-  case spineHead of
+-    SpineHeadExpr headSyntax -> do
++  -- Each written foreach argument must be the argument that the type gets.
++  -- The quick look binds the instantiation variable, but it does nothing
++  -- when the expected type gave that variable another value before. Then
++  -- the equality is a wanted constraint.
++  foreachCts <- do
+       let peelExpr e = case e of
+             ESourceSpan _ inner -> peelExpr inner
+             EParen inner -> peelExpr inner
+             ETc _ inner -> peelExpr inner
+             _ -> e
+-      case peelExpr headSyntax of
+-        EVar headName -> do
++          appliedName = case spineHead of
++            SpineHeadOperator _ op -> Just op
++            SpineHeadExpr headSyntax | EVar name <- peelExpr headSyntax -> Just name
++            _ -> Nothing
++      case appliedName of
++        Just headName -> do
+           target <- resolvedTermTarget headName
+           depBinders <- lookupDepFunBinders target
+-          unless (null depBinders) $ do
+-            let valArgs = [arg | SpineValueArg _ arg <- frames]
++          if null depBinders then pure [] else do
++            let valArgs = concatMap valueOperand frames
++                valueOperand frame = case frame of
++                  SpineValueArg sp arg -> [(sp, arg)]
++                  SpineInfixRhs sp arg -> [(sp, arg)]
++                  _ -> []
+                 isUpperHead txt = case T.uncons txt of
+                   Just (c, _) -> (c >= 'A' && c <= 'Z') || c == ':'
+                   Nothing -> False
+             scopedVars <- getScopedTyVars
+-            forM_ depBinders $ \(argPos, tyVarIdx) ->
+-              when (argPos < length valArgs && tyVarIdx < length headInstantiationArgs) $
+-                case peelExpr (valArgs !! argPos) of
+-                  EVar argName -> do
+-                    let txt = nameText argName
+-                    if isUpperHead txt
+-                      then do
+-                        argTarget <- resolvedTermTarget argName
+-                        let promotedTyCon = case argTarget of
+-                              EntityGlobal g -> mkTyConWithNamespace ResolutionNamespaceTerm (globalNamePackage g) (globalNameModule g) (globalNameText g) 0
+-                              _ -> mkTyConWithNamespace ResolutionNamespaceTerm (PackageId "") "" txt 0
+-                        quickLookUnify instantiationVariables (headInstantiationArgs !! tyVarIdx) (TcTyConApp promotedTyCon [] [])
+-                      else case Map.lookup txt scopedVars of
+-                        Just (skolem, _) ->
+-                          quickLookUnify instantiationVariables (headInstantiationArgs !! tyVarIdx) (TcTyVar skolem)
+-                        Nothing -> pure ()
+-                  _ -> pure ()
+-        _ -> pure ()
+-    _ -> pure ()
++            -- The type of a retained argument: a variable, or a constructor
++            -- or global function applied to such arguments. Without this, a
++            -- compound argument leaves its variable free, and inference can
++            -- pick a different value from the one that the program gives.
++            let promotedHead name args = do
++                  let txt = nameText name
++                      local = if isUpperHead txt then Nothing else Map.lookup txt scopedVars
++                  case local of
++                    Just (skolem, _)
++                      | null args -> pure (Just (TcTyVar skolem))
++                      | otherwise -> pure Nothing
++                    Nothing -> do
++                      argTarget <- resolvedTermTarget name
++                      pure $ case argTarget of
++                        EntityGlobal g -> Just (TcTyConApp (mkTyConWithNamespace ResolutionNamespaceTerm (globalNamePackage g) (globalNameModule g) (globalNameText g) 0) [] args)
++                        _
++                          | isUpperHead txt -> Just (TcTyConApp (mkTyConWithNamespace ResolutionNamespaceTerm (PackageId "") "" txt 0) [] args)
++                          | otherwise -> Nothing
++                promotedApp e args = case peelExpr e of
++                  EApp f a -> do
++                    argument <- promotedApp a []
++                    maybe (pure Nothing) (\t -> promotedApp f (t : args)) argument
++                  EInfix l op r | null args -> do
++                    left <- promotedApp l []
++                    right <- promotedApp r []
++                    case (left, right) of
++                      (Just lt, Just rt) -> promotedHead op [lt, rt]
++                      _ -> pure Nothing
++                  EVar name -> promotedHead name args
++                  _ -> pure Nothing
++            total <- getTotalityChecking
++            fmap concat . forM depBinders $ \(argPos, tyVarIdx) ->
++              case (drop argPos valArgs, drop tyVarIdx headInstantiationArgs) of
++                ((sp, argument) : _, instantiation : _) -> do
++                  argumentType <- promotedApp argument []
++                  case argumentType of
++                    Just ty -> do
++                      quickLookUnify instantiationVariables instantiation ty
++                      chosen <- zonkType instantiation
++                      written <- zonkType ty
++                      if chosen == written
++                        then pure []
++                        else do
++                          ev <- freshEvVar
++                          pure [mkWantedCt (EqPred chosen written) ev (AppOrigin sp) sp]
++                    Nothing -> do
++                      -- An argument that the type does not mention can be
++                      -- any expression.
++                      let mentioned =
++                            any (`elem` concatMap typeMetaVariables (headTy : concat [[l, r] | ct <- wcSimple headCts, EqPred l r <- [ctPred ct]])) (typeMetaVariables instantiation)
++                      when (total || mentioned) . emitError sp $
++                        OtherError "a foreach argument must be a variable of the function, or a constructor or function application"
++                      pure []
++                _ -> pure []
++        Nothing -> pure []
+   (steps, resultTy, spineVariables) <- (planSpine ops) (qualifiedBody <$> expected) instantiationVariables headTypeArgs headTy frames
+   -- An expected type with a quantifier gets no look. Its body mentions the
+   -- bound variables, and the result type must not get them. In @useB (mk
+@@ -321,8 +368,8 @@ applicationSpine ops expected ambient expr = do
+       (instantiated, typeArgs, predicates) <- instantiateSigmaType zonkedResultTy
+       cts <- mapM (predToCt sp "<application>") predicates
+       let pending = pendingAnnotation instantiated typeArgs (map ctEvVar cts) []
+-      pure (instantiateExprAt sp pending expr', instantiated, headCts <> stepCts <> simpleWanteds cts)
+-    else pure (expr', resultTy, headCts <> stepCts)
++      pure (instantiateExprAt sp pending expr', instantiated, headCts <> simpleWanteds foreachCts <> stepCts <> simpleWanteds cts)
++    else pure (expr', resultTy, headCts <> simpleWanteds foreachCts <> stepCts)
+ 
+ 
+ guidedArgument :: SpineStep -> Bool
+diff --git a/xhc-tc/src/Xhc/Tc/Generate/Pattern.hs b/xhc-tc/src/Xhc/Tc/Generate/Pattern.hs
+index 70dd0b4..eed65b0 100644
+--- a/xhc-tc/src/Xhc/Tc/Generate/Pattern.hs
++++ b/xhc-tc/src/Xhc/Tc/Generate/Pattern.hs
+@@ -39,7 +39,7 @@ import Xhc.Tc.Instantiate (Instantiation (..), instantiateWithArgs)
+ import Xhc.Tc.Kind (checkSurfaceType, freeTypeVars, freshKindMeta, tcTypeKind, unboxedSumType)
+ import Xhc.Tc.Monad
+ import Xhc.Tc.QuickLook (metaVariables, predicateMetaVariables)
+-import Xhc.Tc.Solve.Decompose (decomposeNominalEquality)
++import Xhc.Tc.Solve.Decompose (decomposeGivenEquality)
+ import Xhc.Tc.Solve.Equality (EqResult (..), solveEquality)
+ import Xhc.Tc.Solve.Family (isTypeFamilyTyCon, reduceTypeFamilies)
+ import Xhc.Tc.Syntax
+@@ -1476,7 +1476,7 @@ matchConstructorResult variables result scrutinee =
+                 else tcTypeKind scrutinee >>= matchConstructorResult variables (tvKind variable)
+             pure (Map.insert (tvUnique variable) scrutinee kinds)
+     _ -> do
+-      children <- decomposeNominalEquality result scrutinee
++      children <- decomposeGivenEquality result scrutinee
+       case children of
+         Nothing -> pure Map.empty
+         Just pairs -> Map.unions <$> mapM (uncurry (matchConstructorResult variables)) pairs
+diff --git a/xhc-tc/src/Xhc/Tc/Generate/PatternBranch.hs b/xhc-tc/src/Xhc/Tc/Generate/PatternBranch.hs
+index cba8ccb..133b375 100644
+--- a/xhc-tc/src/Xhc/Tc/Generate/PatternBranch.hs
++++ b/xhc-tc/src/Xhc/Tc/Generate/PatternBranch.hs
+@@ -9,7 +9,7 @@ import Xhc.Parser.Syntax (SourceSpan)
+ import Xhc.Tc.Constraint
+ import Xhc.Tc.Generate.Pattern (PatternCheck (..), patternWanteds)
+ import Xhc.Tc.Monad
+-import Xhc.Tc.Solve.Decompose (decomposeNominalEquality)
++import Xhc.Tc.Solve.Decompose (decomposeGivenEquality)
+ import Xhc.Tc.Types
+ import Xhc.Tc.Zonk (zonkPred)
+ import Control.Monad (when)
+@@ -106,7 +106,7 @@ givenEqualities predicates = do
+     atomic (left, right)
+       | left == right = pure []
+       | otherwise = do
+-          children <- decomposeNominalEquality left right
++          children <- decomposeGivenEquality left right
+           case children of
+             Just pairs -> concat <$> mapM atomic pairs
+             Nothing -> pure [(left, right)]
+
+base-commit: d3765edfb3708282c63c2635879811e9dae85bd7
+-- 
+2.54.0
+

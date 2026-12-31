@@ -1,0 +1,77 @@
+From 0f79b0e7539aa55ae243caaa28ac5c8b8797631e Mon Sep 17 00:00:00 2001
+From: Ray Myers <3324+raymyers@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 18:47:17 -0600
+Subject: [PATCH] Record whether TotalityChecking is on
+
+The solver and the type checker read it from the environment.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+---
+ xhc-tc-types/src/Xhc/Tc/Monad.hs       | 1 +
+ xhc-tc-types/src/Xhc/Tc/Monad/Env.hs   | 7 ++++++-
+ xhc-tc-types/src/Xhc/Tc/Monad/Types.hs | 3 +++
+ 3 files changed, 10 insertions(+), 1 deletion(-)
+
+diff --git a/xhc-tc-types/src/Xhc/Tc/Monad.hs b/xhc-tc-types/src/Xhc/Tc/Monad.hs
+index 0cc00f6..97f3a46 100644
+--- a/xhc-tc-types/src/Xhc/Tc/Monad.hs
++++ b/xhc-tc-types/src/Xhc/Tc/Monad.hs
+@@ -160,6 +160,7 @@ module Xhc.Tc.Monad
+     getDefaultTypes,
+     getOverloadedStrings,
+     getExtendedDefaultRules,
++    getTotalityChecking,
+     getUndecidableInstances,
+     useFunDepFuel,
+     resetFunDepFuel,
+diff --git a/xhc-tc-types/src/Xhc/Tc/Monad/Env.hs b/xhc-tc-types/src/Xhc/Tc/Monad/Env.hs
+index 6fa2be2..b02180b 100644
+--- a/xhc-tc-types/src/Xhc/Tc/Monad/Env.hs
++++ b/xhc-tc-types/src/Xhc/Tc/Monad/Env.hs
+@@ -940,6 +940,10 @@ getOverloadedStrings = asks tcEnvOverloadedStrings
+ getExtendedDefaultRules :: TcM Bool
+ getExtendedDefaultRules = asks tcEnvExtendedDefaultRules
+ 
++-- | Whether TotalityChecking is on in the current module.
++getTotalityChecking :: TcM Bool
++getTotalityChecking = asks tcEnvTotalityChecking
++
+ -- | Whether UndecidableInstances is on.
+ getUndecidableInstances :: TcM Bool
+ getUndecidableInstances = asks tcEnvUndecidableInstances
+@@ -965,7 +969,8 @@ setModuleExtensions extensions env =
+       tcEnvUndecidableInstances = UndecidableInstances `elem` extensions,
+       tcEnvUndecidableSuperClasses = UndecidableSuperClasses `elem` extensions,
+       tcEnvPostfixOperators = PostfixOperators `elem` extensions,
+-      tcEnvStrictData = StrictData `elem` extensions || Strict `elem` extensions
++      tcEnvStrictData = StrictData `elem` extensions || Strict `elem` extensions,
++      tcEnvTotalityChecking = TotalityChecking `elem` extensions
+     }
+ 
+ -- | Record a kind meta-variable whose defaulting is put off until the
+diff --git a/xhc-tc-types/src/Xhc/Tc/Monad/Types.hs b/xhc-tc-types/src/Xhc/Tc/Monad/Types.hs
+index c41fad4..2cf7e5c 100644
+--- a/xhc-tc-types/src/Xhc/Tc/Monad/Types.hs
++++ b/xhc-tc-types/src/Xhc/Tc/Monad/Types.hs
+@@ -187,6 +187,8 @@ data TcEnv = TcEnv
+     -- | Whether StrictData is on. With it, a constructor field without a
+     -- tilde is strict.
+     tcEnvStrictData :: !Bool,
++    -- | Whether TotalityChecking is on in the current module.
++    tcEnvTotalityChecking :: !Bool,
+     -- | The package and module of every unit in the component that has
+     -- PolyKinds on. An instance declared in one of them quantifies the
+     -- kind variables its head leaves open instead of defaulting them.
+@@ -372,6 +374,7 @@ emptyTcEnv config =
+       tcEnvUndecidableSuperClasses = False,
+       tcEnvPostfixOperators = False,
+       tcEnvStrictData = False,
++      tcEnvTotalityChecking = False,
+       tcEnvPolyKindOrigins = [],
+       tcEnvComponentTyCons = Set.empty,
+       tcEnvGivenPredicates = [],
+
+base-commit: 924f527a7885550eb64e7be76e1df6e4766be018
+-- 
+2.54.0
+
