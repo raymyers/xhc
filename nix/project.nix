@@ -10,7 +10,7 @@ local:
     }:
     let
       xhcBaseWrapped = pkgs.symlinkJoin {
-        name = "xhc-base-wrapped-${config.packages.xhc.version or "0.6.0.4"}";
+        name = "xhc-base-wrapped-${config.packages.xhc.version or "0.6.1.0"}";
         paths = [ config.packages.xhc ];
         nativeBuildInputs = [ pkgs.makeWrapper ];
         postBuild = ''
@@ -28,7 +28,7 @@ local:
       };
 
       xhcPrebuiltCoreStore =
-        pkgs.runCommand "xhc-prebuilt-core-store-${config.packages.xhc.version or "0.6.0.4"}"
+        pkgs.runCommand "xhc-prebuilt-core-store-${config.packages.xhc.version or "0.6.1.0"}"
           {
             nativeBuildInputs = [ xhcBaseWrapped ];
           }
@@ -50,7 +50,7 @@ local:
           '';
 
       xhc = pkgs.symlinkJoin {
-        name = "xhc-wrapped-${config.packages.xhc.version or "0.6.0.4"}";
+        name = "xhc-wrapped-${config.packages.xhc.version or "0.6.1.0"}";
         paths = [ config.packages.xhc ];
         nativeBuildInputs = [ pkgs.makeWrapper ];
         postBuild = ''

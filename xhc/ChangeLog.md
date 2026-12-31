@@ -1,5 +1,10 @@
 # Revision history for xhc
 
+## 0.6.1.0 -- 2026-12-31
+
+- Integrate `xhc-effects` (`0.1.1.0`), `xhc-measures` (`0.1.0.0`), `-XRowTypes` solver (`solveHasRow`), `WitnessCo` lowering, and pure `XHC2026` cubical laws across the compiler stack.
+- Remove unused `hedgehog` and `tasty-hedgehog` test dependencies from `xhc.cabal`.
+
 ## 0.6.0.5 -- 2026-12-31
 
 - Remove unused `hedgehog` and `tasty-hedgehog` test dependencies from `xhc.cabal`.
