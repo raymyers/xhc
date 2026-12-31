@@ -2,7 +2,7 @@
 {
   description = "A Haskell project (generated from horizon.vx).";
   inputs = {
-    horizon-xhc.url = "git+https://nixlab.openfp.net/package-sets/haskell/horizon-xhc?ref=refs/tags/snapshots/lts/xhc-0.6.x/19";
+    horizon-xhc.url = "git+https://nixlab.openfp.net/package-sets/haskell/horizon-xhc?ref=refs/tags/snapshots/lts/xhc-0.6.x/28";
     horizon-flake-parts.url = "git+https://nixlab.openfp.net/nix/horizon-flake-parts?ref=refs/tags/0.47.0";
     nixica.url = "git+https://nixlab.openfp.net/nix/nixica?ref=refs/tags/0.13.3";
     nixpkgs.url = "github:nixos/nixpkgs?ref=refs/tags/25.11";

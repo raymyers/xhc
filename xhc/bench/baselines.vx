@@ -1,0 +1,14 @@
+-- XHC Performance Regression Baselines (Vortex format)
+schema "xhc-perf-baselines/1"
+maxRegressionPct 10.0
+warmupRuns 1
+timedRuns 5
+
+benchmark "fib" (source "fib.hs") (compileMs 5563.4) (runtimeMs 136.5) (grinBytes 24350) (lirBytes 38743) (erasureCheck False) (output "24157817")
+benchmark "nbody" (source "nbody.hs") (compileMs 6564.9) (runtimeMs 827.3) (grinBytes 183092) (lirBytes 242395) (erasureCheck False) (output "-0.169075164\n-0.169083713")
+benchmark "spectral_norm" (source "spectral_norm.hs") (compileMs 5150.8) (runtimeMs 105.7) (grinBytes 145761) (lirBytes 179508) (erasureCheck False) (output "1.274224146")
+benchmark "mandelbrot" (source "mandelbrot.hs") (compileMs 4292.2) (runtimeMs 87.8) (grinBytes 73293) (lirBytes 90859) (erasureCheck False) (output "-8082733348031982268")
+benchmark "fannkuch" (source "fannkuch.hs") (compileMs 4562.0) (runtimeMs 33.2) (grinBytes 199753) (lirBytes 223027) (erasureCheck False) (output "8629\n30")
+benchmark "binary_trees" (source "binary_trees.hs") (compileMs 3317.1) (runtimeMs 52.3) (grinBytes 72155) (lirBytes 101244) (erasureCheck False) (output "6444382")
+benchmark "cubical_erasure" (source "cubical_erasure.hs") (compileMs 2966.3) (runtimeMs 89.9) (grinBytes 44426) (lirBytes 61913) (erasureCheck True) (output "24999997")
+benchmark "row_effects" (source "row_effects.hs") (compileMs 3397.0) (runtimeMs 77.0) (grinBytes 120942) (lirBytes 149359) (erasureCheck False) (output "7")

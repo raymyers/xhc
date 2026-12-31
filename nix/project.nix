@@ -10,7 +10,7 @@ local:
     }:
     let
       xhcBaseWrapped = pkgs.symlinkJoin {
-        name = "xhc-base-wrapped-${config.packages.xhc.version or "0.6.1.0"}";
+        name = "xhc-base-wrapped-${config.packages.xhc.version or "0.6.2.0"}";
         paths = [ config.packages.xhc ];
         nativeBuildInputs = [ pkgs.makeWrapper ];
         postBuild = ''
@@ -28,7 +28,7 @@ local:
       };
 
       xhcPrebuiltCoreStore =
-        pkgs.runCommand "xhc-prebuilt-core-store-${config.packages.xhc.version or "0.6.1.0"}"
+        pkgs.runCommand "xhc-prebuilt-core-store-${config.packages.xhc.version or "0.6.2.0"}"
           {
             nativeBuildInputs = [ xhcBaseWrapped ];
           }
@@ -50,7 +50,7 @@ local:
           '';
 
       xhc = pkgs.symlinkJoin {
-        name = "xhc-wrapped-${config.packages.xhc.version or "0.6.1.0"}";
+        name = "xhc-wrapped-${config.packages.xhc.version or "0.6.2.0"}";
         paths = [ config.packages.xhc ];
         nativeBuildInputs = [ pkgs.makeWrapper ];
         postBuild = ''
@@ -67,12 +67,274 @@ local:
             --set-default LANG C.UTF-8
         '';
       };
+
+      xhcBench =
+        pkgs.runCommand "xhc-bench-${config.packages.xhc.version or "0.6.2.0"}"
+          {
+            nativeBuildInputs = [ xhc ];
+          }
+          ''
+            set -euo pipefail
+            export HOME="$TMPDIR"
+            export XDG_CACHE_HOME="$TMPDIR/cache"
+            export XDG_DATA_HOME="$TMPDIR/data"
+            unset NIX_CFLAGS_COMPILE NIX_LDFLAGS C_INCLUDE_PATH LIBRARY_PATH PKG_CONFIG_PATH NIX_CC_WRAPPER_TARGET_HOST_x86_64_unknown_linux_gnu || true
+            mkdir -p "$out/bin" "$TMPDIR/bench-build"
+            cp "${local.self + "/xhc/bench/RunBench.hs"}" "$TMPDIR/bench-build/RunBench.hs"
+            cd "$TMPDIR/bench-build"
+            xhc build -O1 RunBench.hs -o "$out/bin/xhc-bench"
+          '';
     in
     {
       packages.default = local.lib.mkForce xhc;
+      packages.xhc-bench = xhcBench;
       packages.xhc-prebuilt-core-store = xhcPrebuiltCoreStore;
 
       checks = {
+        xhc-perf-regression =
+          pkgs.runCommand "xhc-perf-regression"
+            {
+              nativeBuildInputs = [
+                xhc
+                xhcBench
+              ];
+            }
+            ''
+              set -euo pipefail
+              export HOME="$TMPDIR"
+              export XDG_CACHE_HOME="$TMPDIR/cache"
+              export XDG_DATA_HOME="$TMPDIR/data"
+              unset NIX_CFLAGS_COMPILE NIX_LDFLAGS C_INCLUDE_PATH LIBRARY_PATH PKG_CONFIG_PATH NIX_CC_WRAPPER_TARGET_HOST_x86_64_unknown_linux_gnu || true
+              xhc-bench --ci-deterministic --xhc xhc --bench-dir "${local.self + "/xhc/bench"}"
+              touch "$out"
+            '';
+
+        xhc-soundness-audit =
+          pkgs.runCommand "xhc-soundness-audit"
+            {
+              nativeBuildInputs = [ xhc ];
+            }
+            ''
+              set -euo pipefail
+              export HOME="$TMPDIR"
+              export XDG_CACHE_HOME="$TMPDIR/cache"
+              export XDG_DATA_HOME="$TMPDIR/data"
+              mkdir -p "$TMPDIR/audit"
+              cd "$TMPDIR/audit"
+
+              reject() {
+                local name="$1"
+                local file="$2"
+                if xhc build "$file" -o "$TMPDIR/audit/$name.bin" >"$TMPDIR/audit/$name.log" 2>&1; then
+                  echo "SOUNDNESS REGRESSION: $name unexpectedly compiled!"
+                  cat "$TMPDIR/audit/$name.log"
+                  exit 1
+                fi
+              }
+
+              cat > D1_plamH.hs <<'EOF'
+              {-# LANGUAGE XHC2026 #-}
+              module Main where
+              import Data.Cubical
+              badPath :: Path Int [Int]
+              badPath = (\x -> x) (plamH (\_ -> ()))
+              main :: IO ()
+              main = pure ()
+              EOF
+              reject D1_plamH D1_plamH.hs
+
+              cat > D2_pappH.hs <<'EOF'
+              {-# LANGUAGE XHC2026 #-}
+              module Main where
+              import Data.Cubical
+              data Empty
+              bad :: Empty
+              bad = pappH (refl :: Path () ()) i0
+              main :: IO ()
+              main = pure ()
+              EOF
+              reject D2_pappH D2_pappH.hs
+
+              cat > D3_transp.hs <<'EOF'
+              {-# LANGUAGE XHC2026, TypeFamilies #-}
+              module Main where
+              import Data.Kind (Type)
+              import Data.Cubical
+              data Empty
+              type family F (i :: I) :: Type where
+                F 'I0 = ()
+                F 'I1 = Empty
+              bad :: Empty
+              bad = transp @F ()
+              main :: IO ()
+              main = pure ()
+              EOF
+              reject D3_transp D3_transp.hs
+
+              cat > C1_syn_negrec.hs <<'EOF'
+              {-# LANGUAGE XHC2026, TotalityChecking #-}
+              module Main where
+              data Empty
+              type S = Bad -> Empty
+              data Bad = MkBad S
+              bad :: Bad -> Empty
+              bad (MkBad f) = f (MkBad f)
+              main :: IO ()
+              main = pure ()
+              EOF
+              reject C1_syn_negrec C1_syn_negrec.hs
+
+              cat > A2c_nonbool.hs <<'EOF'
+              {-# LANGUAGE XHC2026, ProofTactics #-}
+              module Main where
+              import Data.Cubical
+              data Tri = A | B | C
+              not :: Tri -> Tri
+              not A = B
+              not B = C
+              not C = A
+              lem :: foreach (x :: Tri) -> Path (not (not x)) x
+              lem _ = by simp
+              main :: IO ()
+              main = pure ()
+              EOF
+              reject A2c_nonbool A2c_nonbool.hs
+
+              cat > E1_row.hs <<'EOF'
+              {-# LANGUAGE XHC2026, RowTypes, DataKinds #-}
+              module Main where
+              import Data.Row
+              r :: Rec (RowExtend "x" Int RowEmpty)
+              r = extendRecEntry @"x" "x" (42 :: Int) emptyRec
+              bad :: [Int]
+              bad = projectRecByLabel "x" r
+              main :: IO ()
+              main = pure ()
+              EOF
+              reject E1_row E1_row.hs
+
+              cat > F1_linear.hs <<'EOF'
+              {-# LANGUAGE LinearTypes #-}
+              module Main where
+              dup :: a %1 -> (a, a)
+              dup x = (x, x)
+              main :: IO ()
+              main = pure ()
+              EOF
+              reject F1_linear F1_linear.hs
+
+              cat > F1_drop.hs <<'EOF'
+              {-# LANGUAGE LinearTypes #-}
+              module Main where
+              dropLin :: a %1 -> ()
+              dropLin _ = ()
+              main :: IO ()
+              main = pure ()
+              EOF
+              reject F1_drop F1_drop.hs
+
+              cat > E2b_decomp.hs <<'EOF'
+              {-# LANGUAGE XHC2026, TypeFamilies #-}
+              module Main where
+              import Data.Kind (Type)
+              infix 4 :~:
+              data (a :: k) :~: (b :: k) where
+                Refl :: a :~: a
+              data Nat = Z | S Nat
+              type family ConstUnit (n :: Nat) :: Type where
+                ConstUnit _ = ()
+              lem :: forall (f :: Nat -> Type). (f 'Z :~: f ('S 'Z)) -> ('Z :~: 'S 'Z)
+              lem Refl = Refl
+              bad :: 'Z :~: 'S 'Z
+              bad = lem @ConstUnit Refl
+              main :: IO ()
+              main = pure ()
+              EOF
+              reject E2b_decomp E2b_decomp.hs
+
+              cat > D4_mkEquiv.hs <<'EOF'
+              {-# LANGUAGE XHC2026 #-}
+              module Main where
+              import Data.Cubical
+              badEquiv :: Equiv () Bool
+              badEquiv = MkEquiv (\() -> True) (\_ -> ())
+              main :: IO ()
+              main = pure ()
+              EOF
+              reject D4_mkEquiv D4_mkEquiv.hs
+
+              cat > D5b_elimProp.hs <<'EOF'
+              {-# LANGUAGE XHC2026 #-}
+              module Main where
+              import Data.Cubical
+              data UnitRel a b = MkUnitRel
+              p :: Path (quot True :: Quot Bool UnitRel) (quot False :: Quot Bool UnitRel)
+              p = eqSlash MkUnitRel
+              badPath :: Path (elimProp (\x -> x) (quot True :: Quot Bool UnitRel)) (elimProp (\x -> x) (quot False :: Quot Bool UnitRel))
+              badPath = cong @_ @_ @(elimProp (\x -> x)) p
+              main :: IO ()
+              main = pure ()
+              EOF
+              reject D5b_elimProp D5b_elimProp.hs
+
+              cat > A7_peano.hs <<'EOF'
+              {-# LANGUAGE XHC2026 #-}
+              module Main where
+              import Data.Cubical
+              data BadNat = Z | S BadNat | Inf
+              add :: BadNat -> BadNat -> BadNat
+              add Z y = y
+              add (S x) y = S (add x y)
+              bad :: Path (add 'Inf 'Z) 'Inf
+              bad = refl
+              main :: IO ()
+              main = pure ()
+              EOF
+              reject A7_peano A7_peano.hs
+
+              cat > PosTacticsLinear.hs <<'EOF'
+              {-# LANGUAGE XHC2026, ProofTactics, LinearTypes, DataKinds #-}
+              module Main where
+              import Data.Cubical
+
+              data Nat = Z | S Nat
+
+              add :: Nat -> Nat -> Nat
+              add Z y = y
+              add (S x) y = S (add x y)
+
+              le :: Nat -> Nat -> Bool
+              le Z _ = True
+              le (S _) Z = False
+              le (S m) (S n) = le m n
+
+              addComm :: foreach (a :: Nat) -> foreach (b :: Nat) -> Path (add a b) (add b a)
+              addComm _ _ = by ring
+
+              leRefl :: foreach (a :: Nat) -> Path (le a a) 'True
+              leRefl _ = by lia
+
+              bnot :: Bool -> Bool
+              bnot True = False
+              bnot False = True
+
+              notInvol :: foreach (b :: Bool) -> Path (bnot (bnot b)) b
+              notInvol _ = by simp
+
+              idLin :: a %1 -> a
+              idLin x = x
+
+              swapLin :: (a, b) %1 -> (b, a)
+              swapLin (a, b) = (b, a)
+
+              main :: IO ()
+              main = print (fst (swapLin (idLin (1 :: Int, 2 :: Int))))
+              EOF
+              xhc build PosTacticsLinear.hs -o pos-tactics-linear
+              test "$(./pos-tactics-linear)" = "2"
+
+              touch "$out"
+            '';
         xhc-smoke = pkgs.runCommand "xhc-smoke" { nativeBuildInputs = [ xhc ]; } ''
           set -euo pipefail
           export HOME="$TMPDIR"
@@ -406,7 +668,7 @@ local:
           {-# LANGUAGE CubicalTypes, DataKinds, DependentTypes, GADTs, PolyKinds, StandaloneKindSignatures #-}
           module Main where
 
-          import Data.Cubical (I (..), i0, i1, Path, Equiv (..), ua, transport)
+          import Data.Cubical (I (..), i0, i1, Path, Equiv, mkEquiv, refl, ua, transport)
           import Data.Cubical.Z (Z (..), Nat (..), normZ, zeroPath)
           import Data.Cubical.Q (Q (..), PosInt (..), eqQ)
           import qualified Data.Cubical.SetQuot as SQ
@@ -421,8 +683,16 @@ local:
           normSigned NegZero          = True
           normSigned (SignedZeroEq _) = True
 
+          flipBool :: Bool -> Bool
+          flipBool True  = False
+          flipBool False = True
+
+          flipInv :: foreach (b :: Bool) -> Path (flipBool (flipBool b)) b
+          flipInv True  = refl
+          flipInv False = refl
+
           notEquiv :: Equiv Bool Bool
-          notEquiv = MkEquiv not not
+          notEquiv = mkEquiv flipBool flipBool flipInv flipInv
 
           main :: IO ()
           main = do

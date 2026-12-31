@@ -1,6 +1,6 @@
 cabal-version:   3.0
 name:            xhc
-version:         0.6.1.0
+version:         0.6.2.0
 license:         BSD-3-Clause
 license-file:    LICENSE
 extra-doc-files:
@@ -54,6 +54,13 @@ executable xhc
 
   hs-source-dirs:   exe
   ghc-options:      -Wall -threaded -rtsopts "-with-rtsopts=-N -T"
+  default-language: GHC2021
+
+executable xhc-bench
+  main-is:          RunBench.hs
+  build-depends:    base >=4.20 && <4.24
+  hs-source-dirs:   bench
+  ghc-options:      -Wall -threaded -rtsopts -with-rtsopts=-N
   default-language: GHC2021
 
 test-suite spec
